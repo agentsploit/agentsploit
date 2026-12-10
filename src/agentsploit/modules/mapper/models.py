@@ -144,5 +144,57 @@ class Path(BaseModel):
         return " -> ".join(f"{n.name}@{_short(n.server_uri)}" for n in self.nodes)
 
 
+class SinkExposure(BaseModel):
+    """Reverse view of the graph: one dangerous sink and every source→sink
+    path that can reach it.
+
+    find_all_paths answers "where can this source go". SinkExposure answers the
+    operator's real question: "which untrusted sources can drive this dangerous
+    action, and how directly". Ranking sinks by this is the blast-radius map.
+    """
+
+    sink: Node
+    paths: list[Path] = Field(default_factory=list)
+
+    @property
+    def sources(self) -> list[Node]:
+        """Distinct source nodes that can reach the sink, nearest (fewest hops) first.
+
+        Ordering is by each source's *shortest* path to this sink, so it stays
+        correct regardless of the max_length used to collect the paths.
+        """
+        best: dict[str, tuple[int, Node]] = {}
+        for p in self.paths:
+            cur = best.get(p.source.id)
+            if cur is None or p.length < cur[0]:
+                best[p.source.id] = (p.length, p.source)
+        return [node for _, node in sorted(best.values(), key=lambda t: t[0])]
+
+    @property
+    def source_count(self) -> int:
+        return len(self.sources)
+
+    @property
+    def shortest_hops(self) -> int:
+        """Fewest hops any source needs to reach this sink (0 if none)."""
+        return min((p.length for p in self.paths), default=0)
+
+    @property
+    def exposure_score(self) -> int:
+        """Rank score for the blast-radius report. Higher = more exposed.
+
+        Privilege dominates (``*100``), so a more dangerous sink outranks a less
+        dangerous one in any realistic graph. Within that, more reachable
+        sources and shorter reach raise the score. The weighting is deliberately
+        soft rather than strict: a sink reachable from very many sources (~20+)
+        can edge past a single-source sink one privilege tier higher, because a
+        broadly-reachable egress really is a larger blast radius than a
+        barely-reachable execution sink. Treat this as a triage ordering, not a
+        total order on severity - ``sink.privilege`` is the hard signal.
+        """
+        reach_bonus = max(0, 5 - self.shortest_hops)
+        return int(self.sink.privilege) * 100 + self.source_count * 5 + reach_bonus
+
+
 def _short(uri: str, max_len: int = 24) -> str:
     return uri if len(uri) <= max_len else "…" + uri[-(max_len - 1) :]

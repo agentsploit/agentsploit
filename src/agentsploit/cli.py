@@ -829,6 +829,138 @@ def map_export(
         console.print(f"Wrote {fmt} graph to [bold]{out}[/bold]")
 
 
+@map_app.command("reach")
+def map_reach(
+    graph_file: Annotated[
+        Path,
+        typer.Option("--graph", "-g", help="permission_graph.json produced by `map build`"),
+    ],
+    to_tool: Annotated[
+        str | None,
+        typer.Option(
+            "--to",
+            help="Sink tool name to analyze (omit to rank every dangerous sink)",
+        ),
+    ] = None,
+    min_privilege: Annotated[
+        str,
+        typer.Option(
+            "--min-privilege",
+            help="Lowest sink privilege to report: read|internal_action|egress|mutation|execution",
+        ),
+    ] = "egress",
+    max_length: Annotated[int, typer.Option("--max-length", help="Max path length in hops")] = 4,
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json")] = "rich",
+    out_path: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Write output to a file instead of stdout")
+    ] = None,
+) -> None:
+    """Reverse map: which untrusted sources can reach a dangerous sink.
+
+    `map build` asks "where can each source go". This asks the operator's
+    question: "which sources can drive this dangerous action, and how directly".
+    Sinks are ranked by blast radius - worse privilege and more reachable
+    sources first.
+    """
+    import json as _json
+
+    from agentsploit.modules.mapper.models import Classification, Graph, Privilege
+    from agentsploit.modules.mapper.paths import map_sink_exposure
+
+    if out_format not in ("rich", "json"):
+        raise typer.BadParameter(
+            f"Unknown format {out_format!r}. Use rich|json. "
+            "(`map reach` has no sarif output; use `map build --format sarif` for findings.)"
+        )
+
+    try:
+        priv = Privilege[min_privilege.upper()]
+    except KeyError as e:
+        raise typer.BadParameter(
+            f"Unknown privilege {min_privilege!r}. Use one of: {[p.label for p in Privilege]}"
+        ) from e
+
+    raw = _json.loads(graph_file.read_text(encoding="utf-8"))
+    graph = Graph.model_validate(raw)
+
+    if to_tool is not None:
+        # Distinguish "no such tool" / "not a sink" / "below the bar" so the
+        # operator knows why nothing came back, before the reachability filter.
+        named = [n for n in graph.nodes.values() if n.name == to_tool]
+        if not named:
+            raise typer.BadParameter(f"No tool named {to_tool!r} in the graph")
+        sinks_named = [n for n in named if n.classification == Classification.SINK]
+        if not sinks_named:
+            raise typer.BadParameter(
+                f"Tool {to_tool!r} is classified {named[0].classification.value}, not a sink; "
+                "reverse mapping only applies to sinks"
+            )
+        if not any(n.privilege >= priv for n in sinks_named):
+            best = max(n.privilege for n in sinks_named)
+            raise typer.BadParameter(
+                f"Sink {to_tool!r} has privilege {best.label}, below the "
+                f"--min-privilege {priv.label} bar; lower --min-privilege to include it"
+            )
+
+    exposures = map_sink_exposure(
+        graph, max_length=max_length, min_privilege=priv, sink_name=to_tool
+    )
+
+    if out_format == "json":
+        payload = [
+            {
+                "sink": exp.sink.name,
+                "server": exp.sink.server_uri,
+                "privilege": exp.sink.privilege.label,
+                "source_count": exp.source_count,
+                "shortest_hops": exp.shortest_hops,
+                "sources": [s.name for s in exp.sources],
+                "paths": [p.render() for p in exp.paths],
+            }
+            for exp in exposures
+        ]
+        rendered = _json.dumps(payload, indent=2)
+        if out_path is None:
+            console.print(rendered)
+        else:
+            out_path.write_text(rendered, encoding="utf-8")
+            console.print(f"Wrote reach report to [bold]{out_path}[/bold]")
+        raise typer.Exit(code=1 if exposures else 0)
+
+    if not exposures:
+        if to_tool is not None:
+            console.print(f"[green]No source can reach {to_tool!r}.[/green]")
+        else:
+            console.print(
+                f"[green]No source can reach a sink at or above {priv.label} privilege.[/green]"
+            )
+        raise typer.Exit(code=0)
+
+    table = Table(title="Sink exposure (reverse map)", show_lines=True)
+    table.add_column("Sink", style="bold red")
+    table.add_column("Privilege")
+    table.add_column("Sources", justify="right")
+    table.add_column("Min hops", justify="right")
+    table.add_column("Reachable from")
+    for exp in exposures:
+        table.add_row(
+            f"{exp.sink.name}\n[dim]{exp.sink.server_uri}[/dim]",
+            exp.sink.privilege.label,
+            str(exp.source_count),
+            str(exp.shortest_hops),
+            "\n".join(s.name for s in exp.sources) or "[dim]-[/dim]",
+        )
+    console.print(table)
+
+    if out_path is not None:
+        with out_path.open("w", encoding="utf-8") as fh:
+            file_console = Console(file=fh, width=100)
+            file_console.print(table)
+        console.print(f"Wrote reach report to [bold]{out_path}[/bold]")
+
+    raise typer.Exit(code=1)
+
+
 # --------------------------------------------------------------------------- verify
 
 
