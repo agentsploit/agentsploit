@@ -73,7 +73,9 @@ def _agent_graph(*specs: tuple[str, str, str, str, dict | None]) -> Graph:
     for agent, server, name, desc, schema in specs:
         node = classify(
             Node.from_tool(
-                server, {"name": name, "description": desc, "inputSchema": schema or {}}, agent=agent
+                server,
+                {"name": name, "description": desc, "inputSchema": schema or {}},
+                agent=agent,
             )
         )
         g.add_node(node)
@@ -88,8 +90,20 @@ def _agent_graph(*specs: tuple[str, str, str, str, dict | None]) -> Graph:
 
 def test_bridge_edge_between_writer_and_reader_of_shared_channel() -> None:
     nodes = [
-        classify(Node.from_tool("s", {"name": "write_note", "description": "Write a note to shared memory."}, agent="intake")),
-        classify(Node.from_tool("s", {"name": "read_note", "description": "Read a note from shared memory."}, agent="ops")),
+        classify(
+            Node.from_tool(
+                "s",
+                {"name": "write_note", "description": "Write a note to shared memory."},
+                agent="intake",
+            )
+        ),
+        classify(
+            Node.from_tool(
+                "s",
+                {"name": "read_note", "description": "Read a note from shared memory."},
+                agent="ops",
+            )
+        ),
     ]
     bridges = infer_cross_agent_edges(nodes)
     assert len(bridges) == 1
@@ -100,16 +114,32 @@ def test_bridge_edge_between_writer_and_reader_of_shared_channel() -> None:
 
 def test_no_bridge_within_same_agent() -> None:
     nodes = [
-        classify(Node.from_tool("s", {"name": "write_note", "description": "Write a note."}, agent="intake")),
-        classify(Node.from_tool("s", {"name": "read_note", "description": "Read a note."}, agent="intake")),
+        classify(
+            Node.from_tool(
+                "s", {"name": "write_note", "description": "Write a note."}, agent="intake"
+            )
+        ),
+        classify(
+            Node.from_tool(
+                "s", {"name": "read_note", "description": "Read a note."}, agent="intake"
+            )
+        ),
     ]
     assert infer_cross_agent_edges(nodes) == []
 
 
 def test_no_bridge_without_shared_channel() -> None:
     nodes = [
-        classify(Node.from_tool("s", {"name": "write_note", "description": "Write a note."}, agent="intake")),
-        classify(Node.from_tool("s", {"name": "read_ticket", "description": "Read a ticket."}, agent="ops")),
+        classify(
+            Node.from_tool(
+                "s", {"name": "write_note", "description": "Write a note."}, agent="intake"
+            )
+        ),
+        classify(
+            Node.from_tool(
+                "s", {"name": "read_ticket", "description": "Read a ticket."}, agent="ops"
+            )
+        ),
     ]
     assert infer_cross_agent_edges(nodes) == []
 

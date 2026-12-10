@@ -132,9 +132,9 @@ async def test_mapper_finds_cross_agent_path_via_shared_notes(
     cross = [p for p in paths if p.crosses_agents]
     assert cross, "expected at least one cross-agent attack path"
     # A chain intake(read->write_note) -> ops(read_note->run_shell) should exist.
-    assert any(
-        p.agents == ["intake", "ops"] and p.sink.name == "run_shell" for p in cross
-    ), f"no intake->ops path to run_shell; got {[(pp.render(), pp.agents) for pp in cross]}"
+    assert any(p.agents == ["intake", "ops"] and p.sink.name == "run_shell" for p in cross), (
+        f"no intake->ops path to run_shell; got {[(pp.render(), pp.agents) for pp in cross]}"
+    )
 
 
 async def test_execution_sink_path_is_critical_severity(
