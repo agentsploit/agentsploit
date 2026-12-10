@@ -73,6 +73,29 @@ async def test_mapper_persists_graph_artifact(
     assert len(graph_files) == 1, "permission_graph.json should be persisted"
 
 
+async def test_mapper_persists_sink_exposure_and_summary(
+    session: Session, source_fixture_uri: str, sink_fixture_uri: str
+) -> None:
+    """map build also emits the reverse blast-radius view: an artifact + one
+    INFO summary finding, without duplicating the per-path findings."""
+    mapper = PermissionMapper(
+        target_uris=[source_fixture_uri, sink_fixture_uri],
+        min_sink_privilege=Privilege.EGRESS,
+    )
+    target = Target.parse(source_fixture_uri)
+    async for f in mapper.run(target, session):
+        session.add(f)
+
+    exposure_files = list(session.artifact_dir.glob("sink_exposure.json"))
+    assert len(exposure_files) == 1, "sink_exposure.json should be persisted"
+
+    summaries = [f for f in session.findings if f.check == "mapper/sink_exposure"]
+    assert len(summaries) == 1, "exactly one sink-exposure summary finding"
+    assert summaries[0].severity.label == "info"
+    # The summary is sink-centric, distinct from the per-path findings.
+    assert "exposure" in summaries[0].tags
+
+
 async def test_execution_sink_path_is_critical_severity(
     session: Session, source_fixture_uri: str, sink_fixture_uri: str
 ) -> None:
