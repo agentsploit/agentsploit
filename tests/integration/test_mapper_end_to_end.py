@@ -32,6 +32,12 @@ def sink_fixture_uri() -> str:
     return f"stdio://{p}"
 
 
+@pytest.fixture()
+def notes_fixture_uri() -> str:
+    p = Path(__file__).parent.parent / "fixtures" / "shared_notes_mcp" / "server.py"
+    return f"stdio://{p}"
+
+
 async def test_mapper_finds_cross_server_paths(
     session: Session, source_fixture_uri: str, sink_fixture_uri: str
 ) -> None:
@@ -94,6 +100,41 @@ async def test_mapper_persists_sink_exposure_and_summary(
     assert summaries[0].severity.label == "info"
     # The summary is sink-centric, distinct from the per-path findings.
     assert "exposure" in summaries[0].tags
+
+
+async def test_mapper_finds_cross_agent_path_via_shared_notes(
+    session: Session,
+    source_fixture_uri: str,
+    sink_fixture_uri: str,
+    notes_fixture_uri: str,
+) -> None:
+    """Two agents sharing a note store form a cross-agent chain that neither
+    agent has on its own: intake reads a file + writes a note; ops reads the
+    note + runs a shell."""
+    from agentsploit.modules.mapper.builder import build_graph
+    from agentsploit.modules.mapper.paths import find_all_paths
+
+    graph = await build_graph(
+        [],
+        agent_groups=[
+            ("intake", [source_fixture_uri, notes_fixture_uri]),
+            ("ops", [notes_fixture_uri, sink_fixture_uri]),
+        ],
+    )
+
+    # Every node is agent-scoped.
+    assert all(n.agent in {"intake", "ops"} for n in graph.nodes.values())
+    # The same notes server reached by both agents is two distinct nodes.
+    note_writers = [n for n in graph.nodes.values() if n.name == "write_note"]
+    assert {n.agent for n in note_writers} == {"intake", "ops"}
+
+    paths = find_all_paths(graph, min_privilege=Privilege.EXECUTION)
+    cross = [p for p in paths if p.crosses_agents]
+    assert cross, "expected at least one cross-agent attack path"
+    # A chain intake(read->write_note) -> ops(read_note->run_shell) should exist.
+    assert any(
+        p.agents == ["intake", "ops"] and p.sink.name == "run_shell" for p in cross
+    ), f"no intake->ops path to run_shell; got {[(pp.render(), pp.agents) for pp in cross]}"
 
 
 async def test_execution_sink_path_is_critical_severity(

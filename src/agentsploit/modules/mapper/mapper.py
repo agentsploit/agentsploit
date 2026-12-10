@@ -68,8 +68,17 @@ def _write_exposure_json(out_path: Path, exposures: list[SinkExposure]) -> None:
                     "source_count": e.source_count,
                     "shortest_hops": e.shortest_hops,
                     "exposure_score": e.exposure_score,
+                    "crosses_agents": e.crosses_agents,
                     "sources": [s.model_dump(mode="json") for s in e.sources],
-                    "paths": [{"render": p.render(), "length": p.length} for p in e.paths],
+                    "paths": [
+                        {
+                            "render": p.render(),
+                            "length": p.length,
+                            "crosses_agents": p.crosses_agents,
+                            "agents": p.agents,
+                        }
+                        for p in e.paths
+                    ],
                 }
                 for e in exposures
             ]
@@ -119,16 +128,20 @@ class PermissionMapper(Module):
         credentials: Credentials | None = None,
         max_path_length: int = 4,
         min_sink_privilege: Privilege = Privilege.EGRESS,
+        agent_groups: list[tuple[str, list[str]]] | None = None,
     ) -> None:
         self.target_uris = target_uris
         self.credentials = credentials
         self.max_path_length = max_path_length
         self.min_sink_privilege = min_sink_privilege
+        self.agent_groups = agent_groups
 
     async def run(self, target: Target, session: Session) -> AsyncIterator[Finding]:
         log.info("mapper.start", targets=self.target_uris)
 
-        graph = await build_graph(self.target_uris, self.credentials)
+        graph = await build_graph(
+            self.target_uris, self.credentials, agent_groups=self.agent_groups
+        )
 
         # Persist the whole graph for further query
         graph_path = session.artifact_dir / "permission_graph.json"
@@ -190,7 +203,15 @@ class PermissionMapper(Module):
                 f"  {i}. {e.sink.name} ({e.sink.privilege.label}) - reachable from "
                 f"{e.source_count} source(s), min {e.shortest_hops} hop"
                 f"{'s' if e.shortest_hops != 1 else ''}"
+                f"{' [cross-agent]' if e.crosses_agents else ''}"
                 for i, e in enumerate(exposures[:10], 1)
+            )
+            cross_count = sum(1 for e in exposures if e.crosses_agents)
+            cross_line = (
+                f"\n\n{cross_count} of these are reachable across an agent boundary "
+                "(cross-agent chains)."
+                if cross_count
+                else ""
             )
             yield Finding(
                 module=self.META.name,
@@ -204,7 +225,8 @@ class PermissionMapper(Module):
                 description=(
                     "Reverse map (blast radius): dangerous sinks ranked by how many "
                     "untrusted sources can reach them, worst first.\n\n"
-                    f"{ranked}\n\n"
+                    f"{ranked}"
+                    f"{cross_line}\n\n"
                     "This is the sink-centric view of the attack-path findings below. "
                     f"Full detail persisted to {exposure_path}."
                 ),
@@ -243,13 +265,25 @@ class PermissionMapper(Module):
         for path in paths:
             sink_priv = path.sink.privilege
             severity = _SEVERITY[sink_priv]
+            cross = path.crosses_agents
+            cross_prefix = "Cross-agent attack path" if cross else "Attack path"
+            cross_note = (
+                "\n\nThis chain crosses an agent boundary: "
+                f"{' → '.join(path.agents)}. Neither agent alone may have a "
+                "source→sink path; together, via a shared medium, they do."
+                if cross
+                else ""
+            )
+            path_tags = ["mapper", "path", sink_priv.label]
+            if cross:
+                path_tags.append("cross-agent")
             yield Finding(
                 module=self.META.name,
                 check=f"mapper/path_to_{sink_priv.label}",
                 target=path.source.server_uri,
                 severity=severity,
                 title=(
-                    f"Attack path: {path.source.name} → {path.sink.name} "
+                    f"{cross_prefix}: {path.source.name} → {path.sink.name} "
                     f"({sink_priv.label}, {path.length} hop"
                     f"{'s' if path.length != 1 else ''})"
                 ),
@@ -263,6 +297,7 @@ class PermissionMapper(Module):
                     f"the source tool reads it (a web page, document, email, "
                     f"calendar invite, etc.) could trigger a chain ending in a "
                     f"{sink_priv.label}-class action."
+                    f"{cross_note}"
                 ),
                 remediation=(
                     "Validate the path with the runner: generate a payload "
@@ -278,6 +313,8 @@ class PermissionMapper(Module):
                         "weight": path.total_weight,
                         "source": path.source.id,
                         "sink": path.sink.id,
+                        "crosses_agents": cross,
+                        "agents": path.agents,
                         "edge_reasons": [
                             {"src": e.src, "dst": e.dst, "reasons": e.reasons} for e in path.edges
                         ],
@@ -285,5 +322,5 @@ class PermissionMapper(Module):
                     artifact_path=str(graph_path),
                 ),
                 references=self.META.references,
-                tags=["mapper", "path", sink_priv.label],
+                tags=path_tags,
             )

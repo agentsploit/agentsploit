@@ -46,26 +46,40 @@ class Node(BaseModel):
     """A single MCP tool as a graph node."""
 
     id: str
-    """Stable identifier: `<server-uri>::<tool-name>`."""
+    """Stable identifier: `<server-uri>::<tool-name>`, or
+    `<agent>::<server-uri>::<tool-name>` when the tool is scoped to an agent."""
 
     server_uri: str
     name: str
     description: str = ""
     input_schema: dict[str, Any] = Field(default_factory=dict)
 
+    agent: str | None = None
+    """Which agent context can call this tool, in a multi-agent system. None
+    means unscoped (the single-agent case, the historical default). When set,
+    it is part of the node id so the same tool reached by two agents is two
+    distinct nodes."""
+
     classification: Classification = Classification.UNKNOWN
     privilege: Privilege = Privilege.INTERNAL_ACTION
     classification_reasons: list[str] = Field(default_factory=list)
 
+    @staticmethod
+    def make_id(server_uri: str, name: str, agent: str | None = None) -> str:
+        """Build the stable node id, agent-scoped when an agent is given."""
+        base = f"{server_uri}::{name}"
+        return f"{agent}::{base}" if agent else base
+
     @classmethod
-    def from_tool(cls, server_uri: str, tool: dict[str, Any]) -> Node:
+    def from_tool(cls, server_uri: str, tool: dict[str, Any], agent: str | None = None) -> Node:
         name = str(tool.get("name", "<unnamed>"))
         return cls(
-            id=f"{server_uri}::{name}",
+            id=cls.make_id(server_uri, name, agent),
             server_uri=server_uri,
             name=name,
             description=str(tool.get("description", "")),
             input_schema=tool.get("inputSchema") or tool.get("input_schema") or {},
+            agent=agent,
         )
 
 
@@ -140,6 +154,24 @@ class Path(BaseModel):
         """Higher = scarier. Used for Finding severity bucketing."""
         return int(self.sink.privilege) * 10 + max(0, 5 - self.length)
 
+    @property
+    def agents(self) -> list[str]:
+        """Distinct agent labels the path touches, in first-seen order.
+
+        Unscoped (agent=None) nodes are ignored, so a single-agent graph
+        returns an empty list.
+        """
+        seen: list[str] = []
+        for n in self.nodes:
+            if n.agent is not None and n.agent not in seen:
+                seen.append(n.agent)
+        return seen
+
+    @property
+    def crosses_agents(self) -> bool:
+        """True when the path spans more than one agent - the cross-agent chain."""
+        return len(self.agents) > 1
+
     def render(self) -> str:
         return " -> ".join(f"{n.name}@{_short(n.server_uri)}" for n in self.nodes)
 
@@ -178,6 +210,11 @@ class SinkExposure(BaseModel):
     def shortest_hops(self) -> int:
         """Fewest hops any source needs to reach this sink (0 if none)."""
         return min((p.length for p in self.paths), default=0)
+
+    @property
+    def crosses_agents(self) -> bool:
+        """True when at least one reaching path spans more than one agent."""
+        return any(p.crosses_agents for p in self.paths)
 
     @property
     def exposure_score(self) -> int:

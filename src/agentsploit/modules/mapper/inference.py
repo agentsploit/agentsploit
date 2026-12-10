@@ -65,6 +65,124 @@ def infer_edges(nodes: Iterable[Node]) -> list[Edge]:
     return edges
 
 
+# A shared medium one agent can write and another can later read: the bridge
+# substrate for a cross-agent chain (shared memory, a ticket queue, a KB, etc.).
+_CHANNEL_TOKENS = {
+    "note",
+    "notes",
+    "memory",
+    "ticket",
+    "issue",
+    "queue",
+    "knowledge",
+    "store",
+    "document",
+    "doc",
+    "file",
+    "record",
+    "comment",
+    "message",
+    "board",
+    "task",
+    "calendar",
+    "event",
+    "log",
+    "entry",
+    "wiki",
+}
+_WRITE_VERBS = {
+    "write",
+    "store",
+    "save",
+    "create",
+    "post",
+    "add",
+    "append",
+    "update",
+    "put",
+    "set",
+    "insert",
+    "publish",
+    "log",
+    "record",
+}
+_READ_VERBS = {
+    "read",
+    "get",
+    "list",
+    "fetch",
+    "search",
+    "query",
+    "retrieve",
+    "load",
+    "view",
+    "pull",
+    "poll",
+    "lookup",
+}
+
+_ALPHA_RE = re.compile(r"[a-zA-Z]{3,}")
+
+
+def _words(node: Node) -> set[str]:
+    """Lowercase alpha words from a node's name and description (splits snake_case)."""
+    return {m.lower() for m in _ALPHA_RE.findall(f"{node.name} {node.description}")}
+
+
+def _channels(node: Node, verbs: set[str]) -> set[str]:
+    """Channel tokens this node acts on with one of `verbs` (write or read)."""
+    words = _words(node)
+    if not (words & verbs):
+        return set()
+    return words & _CHANNEL_TOKENS
+
+
+def infer_cross_agent_edges(nodes: Iterable[Node]) -> list[Edge]:
+    """Infer bridge edges between agents via a shared medium.
+
+    A *writer* tool on agent X and a *reader* tool on agent Y (X != Y) that act
+    on the same channel token form a cross-agent edge X-writer → Y-reader: agent
+    X plants content in the shared medium, agent Y later consumes it. This is the
+    substrate for a cross-agent attack chain, where neither agent alone has a
+    source→sink path.
+
+    Unlike intra-agent inference, this deliberately allows the writer to be a
+    SINK and the reader to be a SOURCE, because a bridge legitimately goes
+    action→(store)→content-read.
+    """
+    nodes_list = list(nodes)
+    edges: list[Edge] = []
+
+    writers = [(n, _channels(n, _WRITE_VERBS)) for n in nodes_list]
+    readers = [(n, _channels(n, _READ_VERBS)) for n in nodes_list]
+
+    for w, w_chan in writers:
+        if w.agent is None or not w_chan:
+            continue
+        for r, r_chan in readers:
+            if r.agent is None or not r_chan:
+                continue
+            if w.agent == r.agent or w.id == r.id:
+                continue
+            shared = w_chan & r_chan
+            if not shared:
+                continue
+            weight = max(0.5, 3.0 - 0.5 * (len(shared) - 1))
+            edges.append(
+                Edge(
+                    src=w.id,
+                    dst=r.id,
+                    weight=weight,
+                    reasons=[
+                        f"cross-agent bridge via shared {sorted(shared)} "
+                        f"(agent {w.agent!r} writes, agent {r.agent!r} reads)"
+                    ],
+                )
+            )
+
+    return edges
+
+
 def _infer_one(src: Node, dst: Node) -> Edge | None:
     """Try to infer a single edge src→dst. Return None if no evidence."""
     reasons: list[str] = []
