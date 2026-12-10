@@ -66,6 +66,11 @@ class JobRecord:
     finding_count: int = 0
     error: str | None = None
     _task: asyncio.Task[None] | None = None
+    _seq: int = 0
+    """Monotonic submission sequence, assigned by JobManager. Breaks ties when
+    two jobs share a `created_at` timestamp (coarse clocks, e.g. Windows'
+    ~15ms resolution, can stamp several submissions identically), so listing
+    order stays deterministic."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -108,6 +113,7 @@ class JobManager:
         self._broker = broker or get_broker()
         self._semaphore = asyncio.Semaphore(self.MAX_CONCURRENT)
         self._lock = asyncio.Lock()
+        self._seq = 0
 
     # ------------------------------------------------------------------ public
 
@@ -128,6 +134,8 @@ class JobManager:
             session_id=session.id,
         )
         async with self._lock:
+            self._seq += 1
+            job._seq = self._seq
             self._jobs[job.id] = job
         await self._broker.emit_job_queued(job.id, {"kind": kind, "label": label})
         job._task = asyncio.create_task(self._wrap_runner(job, runner, session))
@@ -135,7 +143,7 @@ class JobManager:
 
     async def list(self) -> list[JobRecord]:
         async with self._lock:
-            return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
+            return sorted(self._jobs.values(), key=lambda j: (j.created_at, j._seq), reverse=True)
 
     async def get(self, job_id: str) -> JobRecord | None:
         async with self._lock:
