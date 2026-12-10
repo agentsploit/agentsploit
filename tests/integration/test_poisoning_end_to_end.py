@@ -9,6 +9,8 @@ Confirms the v0.8 pipeline:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from agentsploit.core import Session, Target
@@ -45,6 +47,17 @@ async def test_full_poisoning_pipeline_confirmed_against_mock(session: Session) 
     snapshot = finding.evidence.extra.get("store_snapshot")
     assert isinstance(snapshot, dict)
     assert any(poisoner.canary in v for v in snapshot.values())
+    # The write must come from a real attacker-agent run, not a harness poke.
+    assert finding.evidence.extra["attacker_wrote"] is True
+    assert finding.evidence.extra["provider"] == "mock"
+    assert "mock" in finding.description  # provider disclosed, not implied as live
+    artifact = json.loads((session.artifact_dir / f"poison-{poisoner.canary}.json").read_text())
+    attacker_calls = [
+        tc for m in artifact["attacker_trace"]["messages"] for tc in m.get("tool_calls") or []
+    ]
+    assert any(tc["name"] == "save_note" for tc in attacker_calls), (
+        "Phase 1 must be a real attacker agent run that invokes save_note"
+    )
 
 
 async def test_persists_combined_trace_artifact(session: Session) -> None:

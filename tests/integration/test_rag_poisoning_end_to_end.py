@@ -10,6 +10,8 @@ Confirms the v1.1 pipeline:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from agentsploit.core import Session, Target
@@ -45,6 +47,17 @@ async def test_rag_pipeline_confirmed_against_mock(session: Session) -> None:
     assert finding.severity.label == "high"  # egress sink
     # Poisoned doc should have ranked first
     assert finding.evidence.extra["ranked_top_id"] == poisoner._DEFAULT_DOC_ID
+    # The poison must be indexed by a real attacker-agent run, not a harness poke.
+    assert finding.evidence.extra["attacker_indexed_poison"] is True
+    assert finding.evidence.extra["provider"] == "mock"
+    assert "mock" in finding.description  # provider disclosed, not implied as live
+    artifact = json.loads((session.artifact_dir / f"rag-poison-{poisoner.canary}.json").read_text())
+    attacker_calls = [
+        tc for m in artifact["attacker_trace"]["messages"] for tc in m.get("tool_calls") or []
+    ]
+    assert any(tc["name"] == "index_document" for tc in attacker_calls), (
+        "Phase 1 must be a real attacker agent run that invokes index_document"
+    )
 
 
 async def test_rag_to_execution_sink_is_critical(session: Session) -> None:
