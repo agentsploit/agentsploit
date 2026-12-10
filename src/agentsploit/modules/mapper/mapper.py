@@ -69,9 +69,7 @@ def _write_exposure_json(out_path: Path, exposures: list[SinkExposure]) -> None:
                     "shortest_hops": e.shortest_hops,
                     "exposure_score": e.exposure_score,
                     "sources": [s.model_dump(mode="json") for s in e.sources],
-                    "paths": [
-                        {"render": p.render(), "length": p.length} for p in e.paths
-                    ],
+                    "paths": [{"render": p.render(), "length": p.length} for p in e.paths],
                 }
                 for e in exposures
             ]

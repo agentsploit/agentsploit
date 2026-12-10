@@ -162,7 +162,9 @@ def test_find_paths_to_sink_multi_hop_preserves_edge_order() -> None:
         assert edge.dst == p.nodes[i + 1].id
     # Symmetry must hold on the multi-hop graph too, not just direct paths.
     forward = {
-        fp.render() for fp in find_all_paths(g, min_privilege=Privilege.READ) if fp.sink.id == sink_id
+        fp.render()
+        for fp in find_all_paths(g, min_privilege=Privilege.READ)
+        if fp.sink.id == sink_id
     }
     assert forward == {rp.render() for rp in paths}
 
@@ -237,9 +239,7 @@ def test_map_sink_exposure_excludes_low_privilege_sinks() -> None:
 
 
 def _node(name: str, cls: Classification, priv: Privilege) -> Node:
-    return Node(
-        id=f"{name}@srv", server_uri="srv", name=name, classification=cls, privilege=priv
-    )
+    return Node(id=f"{name}@srv", server_uri="srv", name=name, classification=cls, privilege=priv)
 
 
 def test_map_sink_exposure_skips_qualifying_but_unreachable_sink() -> None:
