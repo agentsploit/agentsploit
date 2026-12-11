@@ -155,3 +155,28 @@ async def test_list_orders_newest_first(tmp_path) -> None:  # type: ignore[no-un
     listing = await mgr.list()
     listed_ids = [j.id for j in listing]
     assert listed_ids == list(reversed(ids))
+
+
+@pytest.mark.asyncio
+async def test_list_order_is_deterministic_for_tied_timestamps(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Submissions with no delay can share a created_at on coarse clocks
+    (Windows' ~15ms resolution). The submission-sequence tie-break must still
+    order them newest-first, deterministically."""
+    mgr = JobManager(broker=EventBroker())
+
+    async def noop(_ctx: JobContext) -> None:
+        return None
+
+    ids = []
+    for i in range(5):
+        rec = await mgr.submit(
+            kind="scan",
+            label=f"t{i}",
+            request={},
+            runner=noop,
+            session=_new_session(tmp_path / f"s{i}"),
+        )
+        ids.append(rec.id)  # no sleep: timestamps may tie
+
+    listed_ids = [j.id for j in await mgr.list()]
+    assert listed_ids == list(reversed(ids))
