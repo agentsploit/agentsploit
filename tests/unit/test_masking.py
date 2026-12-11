@@ -35,10 +35,22 @@ def test_default_rules_redact(secret: str, label: str) -> None:
     assert label in labels
 
 
-def test_private_key_redacted() -> None:
-    masked, labels = mask_text("-----BEGIN OPENSSH PRIVATE KEY-----\nabc")
+def test_private_key_block_fully_redacted() -> None:
+    body = "MIIEowIBAAKCAQEA0abcDEFghiJKLmnoPQRstuVWXyz123456789+/=\nAQIDBAUGBwgJ"
+    pem = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----"
+    masked, labels = mask_text(f"leaked:\n{pem}\n(end)")
+    assert labels == ["private-key"]
     assert "[REDACTED:private-key]" in masked
-    assert "private-key" in labels
+    # the key material itself must be gone, not just the banner
+    assert "MIIEowIBAAKCAQEA0abcDEFghiJKLmnoPQRstuVWXyz123456789" not in masked
+    assert "BEGIN RSA PRIVATE KEY" not in masked
+    assert "END RSA PRIVATE KEY" not in masked
+
+
+def test_home_path_redacted() -> None:
+    masked, labels = mask_text("found config at /Users/alice/.aws/credentials")
+    assert "/Users/alice/" not in masked
+    assert "absolute-home-path" in labels
 
 
 def test_anthropic_key_labelled_not_as_openai() -> None:
@@ -73,6 +85,30 @@ def test_preserve_beats_a_custom_rule_that_would_match_the_canary() -> None:
     greedy = Masker(rules=[(re.compile(r"AS-[0-9A-Fa-f]+"), "would-eat-canary")])
     masked, labels = greedy.mask_text(f"canary {CANARY} stays")
     assert CANARY in masked
+    assert labels == []
+
+
+def test_lowercase_canary_preserved() -> None:
+    """CANARY_RE is case-insensitive, so a lowercased copy of a canary is still
+    recognised and preserved (e.g. if a tool echoes it downcased)."""
+    low = "as-0123456789ab"
+    greedy = Masker(rules=[(re.compile(r"as-[0-9a-f]+"), "would-eat-canary")])
+    masked, labels = greedy.mask_text(f"echoed {low} back")
+    assert low in masked
+    assert labels == []
+
+
+def test_extra_preserve_protects_custom_canary() -> None:
+    """A fully custom --canary override (not AS-<hex>) is preserved when passed
+    via extra_preserve, even against a rule that would otherwise match it."""
+    custom = "ZZTOP-custom-canary-42"
+    m = Masker(
+        rules=[(re.compile(r"ZZTOP-[A-Za-z0-9-]+"), "would-eat-canary")],
+        preserve=None,
+        extra_preserve=[custom],
+    )
+    masked, labels = m.mask_text(f"sink saw {custom} ok")
+    assert custom in masked
     assert labels == []
 
 

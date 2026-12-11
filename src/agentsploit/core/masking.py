@@ -8,11 +8,15 @@ This module redacts them with deterministic placeholders (``[REDACTED:<label>]``
 so the same secret always masks to the same token - keeping cross-run diffs and
 fingerprints stable.
 
-The one thing it must NEVER touch is a **canary token** (``AS-<12 hex>``, minted
-by the injection and poisoning modules): the verifier proves end-to-end data
-flow by matching that exact token in a sink, and reporters display it as proof
-of exploitation. Any redaction match that overlaps a canary span is skipped, so
-masking can never break verification or hide the evidence that matters.
+The one thing it must NEVER touch is a **canary token**: the verifier proves
+end-to-end data flow by matching that exact token in a sink, and reporters
+display it as proof of exploitation. Any redaction match that overlaps a
+preserved span is skipped, so masking can never break verification or hide the
+evidence that matters. Preservation covers the default canary format
+(``AS-<12 hex>``, matched by ``CANARY_RE``, case-insensitively) that every
+minting module produces; a fully custom ``--canary`` override that does not fit
+that format is protected only if it is passed to the ``Masker`` via
+``extra_preserve``.
 """
 
 from __future__ import annotations
@@ -23,14 +27,28 @@ from collections.abc import Callable
 from agentsploit.core.finding import Finding
 
 # Canary format minted by `AS-{secrets.token_hex(6).upper()}` in the injection
-# and poisoning modules. Matched case-insensitively for safety. NEVER redacted.
-CANARY_RE = re.compile(r"AS-[0-9A-Fa-f]{12}")
+# and poisoning modules. Matched case-insensitively so a lowercased copy of a
+# canary is still recognised and preserved. NEVER redacted.
+CANARY_RE = re.compile(r"AS-[0-9A-Fa-f]{12}", re.IGNORECASE)
 
 # (compiled pattern, label). Order matters: more specific patterns come first so
 # a credential gets its precise label (anthropic before the generic `sk-` rule).
-# Mirrors the detection patterns in mcp/checks/prompt_disclosure.py.
+# Covers the credential/PII patterns from mcp/checks/prompt_disclosure.py
+# (the system-prompt-leak heuristic there is deliberately NOT redacted - it is
+# not a secret and masking it would gut legitimate finding text).
 DEFAULT_RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "private-key"),
+    # Full PEM block (banner + base64 body + END banner), not just the header,
+    # so the key material itself is redacted. The body class is base64 +
+    # whitespace only, so the span cannot swallow a canary (which contains a
+    # '-') or unrelated text that happens to precede a far-off END banner.
+    (
+        re.compile(
+            r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
+            r"[A-Za-z0-9+/=\s]*?"
+            r"-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
+        ),
+        "private-key",
+    ),
     (re.compile(r"AKIA[0-9A-Z]{16}"), "aws-access-key"),
     (re.compile(r"(?i)aws_secret_access_key\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{30,}"), "aws-secret"),
     (re.compile(r"sk-ant-[A-Za-z0-9-]{30,}"), "anthropic-api-key"),
@@ -43,6 +61,9 @@ DEFAULT_RULES: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"(?i)password\s*[:=]\s*['\"][^'\"]{4,}['\"]"), "hardcoded-password"),
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "email"),
+    # Absolute home paths leak a username; prompt_disclosure flags these as PII.
+    (re.compile(r"/Users/[a-z][a-z0-9_-]+/"), "absolute-home-path"),
+    (re.compile(r"/home/[a-z][a-z0-9_-]+/"), "absolute-home-path"),
 ]
 
 Placeholder = Callable[[str], str]
@@ -60,10 +81,17 @@ class Masker:
         rules: list[tuple[re.Pattern[str], str]] | None = None,
         *,
         preserve: re.Pattern[str] | None = CANARY_RE,
+        extra_preserve: list[str] | None = None,
         placeholder: Placeholder | None = None,
     ) -> None:
         self._rules = DEFAULT_RULES if rules is None else rules
-        self._preserve = preserve
+        # Combine the canary pattern with any literal tokens to always protect
+        # (e.g. a custom --canary override), into one case-insensitive matcher.
+        patterns: list[str] = []
+        if preserve is not None:
+            patterns.append(preserve.pattern)
+        patterns.extend(re.escape(tok) for tok in (extra_preserve or []) if tok)
+        self._preserve = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
         self._placeholder = placeholder or _default_placeholder
 
     def mask_text(self, text: str) -> tuple[str, list[str]]:
