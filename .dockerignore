@@ -1,0 +1,39 @@
+# Keep the build context small and never bake local/dev state into the image.
+# The builder only COPYs pyproject.toml, README.md and src/, so anything else
+# here is just context-transfer savings - except engagements/, which must never
+# be included (it can contain real engagement data).
+
+# VCS / CI
+.git
+.github
+.gitignore
+
+# Python caches / build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Virtualenvs
+.venv/
+venv/
+
+# Runtime artifacts - never ship engagement data in an image
+engagements/
+
+# Not needed to build the wheel
+tests/
+docs/
+launch/
+
+# Frontend build tooling (the BUILT assets under src/.../web/frontend are kept)
+**/node_modules/
+
+.DS_Store
