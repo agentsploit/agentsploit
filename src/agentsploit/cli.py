@@ -56,12 +56,17 @@ poison_app = typer.Typer(
     help="Multi-phase memory-poisoning attacks against agents with shared storage.",
     no_args_is_help=True,
 )
+witness_app = typer.Typer(
+    help="Ingest mcp-witness static-analyzer findings for an MCP target.",
+    no_args_is_help=True,
+)
 app.add_typer(scan_app, name="scan")
 app.add_typer(generate_app, name="generate")
 app.add_typer(run_app, name="run")
 app.add_typer(map_app, name="map")
 app.add_typer(verify_app, name="verify")
 app.add_typer(poison_app, name="poison")
+app.add_typer(witness_app, name="witness")
 
 console = Console()
 err_console = Console(stderr=True)
@@ -1597,6 +1602,102 @@ def poison_verify_thread(
 
     confirmed = any("poison-confirmed" in f.tags for f in session.findings)
     raise typer.Exit(code=1 if confirmed else 0)
+
+
+# --------------------------------------------------------------------------- witness
+
+
+@witness_app.command("scan")
+def witness_scan(
+    target: Annotated[
+        str,
+        typer.Argument(help="Target MCP URI, e.g. stdio://./server.py or mcp+http://host:port"),
+    ],
+    auth: Annotated[Path | None, typer.Option("--auth", help="Authorization YAML")] = None,
+    training: Annotated[
+        bool, typer.Option("--training", help="Use restricted training-mode auth")
+    ] = False,
+    report: Annotated[
+        Path | None,
+        typer.Option(
+            "--report",
+            help=(
+                "Ingest an existing mcp-witness report (JSON from "
+                "`mcp-witness-analyze --format json`) instead of enumerating the target. "
+                "When omitted, the target is enumerated and `mcp-witness-analyze` is run "
+                "against its captured tool surface if available on PATH."
+            ),
+        ),
+    ] = None,
+    header: Annotated[
+        list[str] | None,
+        typer.Option("--header", "-H", help="HTTP header to send (repeatable)"),
+    ] = None,
+    auth_bearer: Annotated[
+        str | None,
+        typer.Option("--auth-bearer", help="Bearer token sent as Authorization: Bearer <token>"),
+    ] = None,
+    auth_bearer_env: Annotated[
+        str | None,
+        typer.Option("--auth-bearer-env", help="Read bearer token from this environment variable"),
+    ] = None,
+    insecure: Annotated[
+        bool, typer.Option("--insecure", help="Skip TLS certificate verification")
+    ] = False,
+    timeout: Annotated[float, typer.Option("--timeout", help="HTTP timeout in seconds")] = 30.0,
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|sarif")] = "rich",
+    out_path: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output file (required for json/sarif)")
+    ] = None,
+) -> None:
+    """Run mcp-witness static analysis against an MCP target and ingest its findings."""
+    authorization = _load_auth(auth, training, target)
+    target_obj = Target.parse(target)
+    reporter = _resolve_reporter(out_format, out_path)
+
+    from agentsploit.modules.mcp.auth import Credentials
+    from agentsploit.modules.witness import WitnessScanner
+
+    try:
+        credentials = Credentials.from_cli(
+            headers=header,
+            bearer_token=auth_bearer,
+            bearer_env=auth_bearer_env,
+            insecure=insecure,
+            timeout=timeout,
+        )
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    registry.get("witness/scanner")  # ensure module is loaded and registered
+    scanner = WitnessScanner(report_path=report, credentials=credentials)
+    session = Session(authorization=authorization)
+
+    async def _run() -> None:
+        async for finding in scanner.run(target_obj, session):
+            session.add(finding)
+
+    try:
+        asyncio.run(_run())
+    except Exception as e:
+        err_console.print(f"[red]Witness scan failed:[/red] {e}")
+        raise typer.Exit(code=1) from e
+
+    manifest = session.persist()
+    reporter.emit(session)
+    console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
+
+    # Exit nonzero if any real witness rule hit landed. Gate on the synthetic
+    # status/error rows (identified by their check), not on severity, so a
+    # genuine info-severity rule hit still flips the exit code.
+    status_checks = {
+        "witness/report",
+        "witness/transport",
+        "witness/unavailable",
+        "witness/analyze_failed",
+    }
+    actionable = any("witness" in f.tags and f.check not in status_checks for f in session.findings)
+    raise typer.Exit(code=1 if actionable else 0)
 
 
 if __name__ == "__main__":
