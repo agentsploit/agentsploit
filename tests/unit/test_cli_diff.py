@@ -85,3 +85,29 @@ def test_unresolvable_session_exits_2(tmp_path: Path) -> None:
     _session(tmp_path, "base", [])
     result = _run(tmp_path, "base", "does-not-exist")
     assert result.exit_code == 2  # loader error, distinct from the 0/1 gate codes
+
+
+def test_non_numeric_severity_does_not_crash(tmp_path: Path) -> None:
+    """A drifted/hand-edited manifest with a string severity must degrade to
+    INFO, not crash the renderer or the gate with an uncaught ValueError."""
+    drifted = _fd("c1", "drifted", 0)
+    drifted["severity"] = "high"  # non-numeric, as a renamed/legacy schema might write
+    _session(tmp_path, "base", [])
+    _session(tmp_path, "head", [drifted])
+    # rich render path
+    rich = _run(tmp_path, "base", "head")
+    assert rich.exit_code == 1  # still counts as a new finding (severity_int -> 0 >= 0)
+    # json path
+    js = _run(tmp_path, "base", "head", "--format", "json")
+    assert js.exit_code == 1
+    # with a min-severity above 0 the drifted (->0) finding no longer trips the gate
+    assert _run(tmp_path, "base", "head", "--min-severity", "2").exit_code == 0
+
+
+def test_out_write_failure_exits_2(tmp_path: Path) -> None:
+    """--out to an unwritable path yields a clean exit 2, not a traceback."""
+    _session(tmp_path, "base", [])
+    _session(tmp_path, "head", [_fd("c1", "A", 3)])
+    bad = tmp_path / "no-such-dir" / "out.json"  # parent does not exist
+    result = _run(tmp_path, "base", "head", "--format", "json", "--out", str(bad))
+    assert result.exit_code == 2

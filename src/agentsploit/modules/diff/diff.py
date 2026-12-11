@@ -10,8 +10,11 @@ from typing import Any
 
 # Finding dicts are the model_dump(mode="json") shape written by
 # Session.persist() into session.json's "findings" list. We work on dicts (not
-# reconstructed Finding models) so the diff is robust to schema drift across
-# tool versions.
+# reconstructed Finding models) so the diff tolerates ADDITIVE schema drift -
+# unknown/extra fields and a missing or non-numeric severity are handled without
+# crashing. It is NOT immune to breaking drift: identity keys on the
+# module/check/target/title field names (see finding_key), so renaming any of
+# those between versions would mis-match otherwise-identical findings.
 FindingDict = dict[str, Any]
 
 _SEVERITY_LABELS = {0: "info", 1: "low", 2: "medium", 3: "high", 4: "critical"}
@@ -29,7 +32,13 @@ def finding_key(f: FindingDict) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
-def _severity_int(f: FindingDict) -> int:
+def severity_int(f: FindingDict) -> int:
+    """Severity as an int, tolerant of a missing or non-numeric value (→ 0).
+
+    Used everywhere a finding's severity is read - including the CLI gate and
+    renderer - so a drifted/hand-edited manifest degrades to INFO rather than
+    crashing on ``int("high")``.
+    """
     sev = f.get("severity", 0)
     try:
         return int(sev)
@@ -50,11 +59,11 @@ class SeverityChange:
 
     @property
     def old_severity(self) -> int:
-        return _severity_int(self.old)
+        return severity_int(self.old)
 
     @property
     def new_severity(self) -> int:
-        return _severity_int(self.new)
+        return severity_int(self.new)
 
     @property
     def escalated(self) -> bool:
@@ -65,7 +74,8 @@ class SeverityChange:
 class SessionDiff:
     """Result of diffing an old run against a new run.
 
-    ``added`` = regressions / newly-found (in new, not old).
+    ``added`` = new or regressed (in new, not old - may be a first-ever finding,
+    not necessarily a regression of something previously fixed).
     ``resolved`` = fixed (in old, not new).
     ``unchanged`` = same identity and same severity in both.
     ``severity_changed`` = same identity, different severity.
@@ -135,7 +145,7 @@ def diff_findings(
             result.added.append(nf)
             continue
         of = old_idx[key]
-        if _severity_int(of) != _severity_int(nf):
+        if severity_int(of) != severity_int(nf):
             result.severity_changed.append(SeverityChange(old=of, new=nf))
         else:
             result.unchanged.append(nf)
@@ -145,8 +155,8 @@ def diff_findings(
             result.resolved.append(of)
 
     # Most-severe first within each bucket for stable, readable output.
-    result.added.sort(key=_severity_int, reverse=True)
-    result.resolved.sort(key=_severity_int, reverse=True)
+    result.added.sort(key=severity_int, reverse=True)
+    result.resolved.sort(key=severity_int, reverse=True)
     result.severity_changed.sort(key=lambda c: c.new_severity, reverse=True)
     return result
 

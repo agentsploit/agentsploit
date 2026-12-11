@@ -1,4 +1,4 @@
-"""Cross-run finding diff: compare two sessions to prove regressions/fixes.
+"""Cross-run finding diff: compare two sessions to surface new/regressed and fixed findings.
 
 Answers "did my fix hold?" and "what regressed since the last scan?" by diffing
 the findings of two persisted sessions. It reads the existing session manifests
@@ -15,6 +15,7 @@ from agentsploit.modules.diff.diff import (
     finding_key,
     load_session_findings,
     resolve_session_dir,
+    severity_int,
     severity_label,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "finding_key",
     "load_session_findings",
     "resolve_session_dir",
+    "severity_int",
     "severity_label",
 ]

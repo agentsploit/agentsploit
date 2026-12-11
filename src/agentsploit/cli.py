@@ -1703,7 +1703,7 @@ def witness_scan(
 
 def _render_diff(result: object) -> None:
     """Render a SessionDiff to the console as grouped tables."""
-    from agentsploit.modules.diff import SessionDiff, severity_label
+    from agentsploit.modules.diff import SessionDiff, severity_int, severity_label
 
     assert isinstance(result, SessionDiff)
     counts = result.counts()
@@ -1729,14 +1729,14 @@ def _render_diff(result: object) -> None:
         table.add_column("Target", overflow="fold")
         for f in rows:
             table.add_row(
-                severity_label(int(f.get("severity", 0))),
+                severity_label(severity_int(f)),
                 f"{f.get('module', '')}/{f.get('check', '')}",
                 str(f.get("title", "")),
                 str(f.get("target", "")),
             )
         console.print(table)
 
-    _finding_table("NEW (regressions)", "red", result.added)
+    _finding_table("NEW (new or regressed)", "red", result.added)
     _finding_table("RESOLVED (fixed)", "green", result.resolved)
     if result.severity_changed:
         table = Table(title="SEVERITY CHANGED", title_style="yellow")
@@ -1785,8 +1785,8 @@ def diff_cmd(
         ),
     ] = 0,
 ) -> None:
-    """Diff two runs' findings: show NEW (regressions), RESOLVED (fixes), and severity changes."""
-    from agentsploit.modules.diff import diff_findings, load_session_findings
+    """Diff two runs' findings: show NEW (new or regressed), RESOLVED (fixes), and severity changes."""
+    from agentsploit.modules.diff import diff_findings, load_session_findings, severity_int
 
     try:
         old_findings = load_session_findings(old, engagement_dir)
@@ -1800,7 +1800,11 @@ def diff_cmd(
     if out_format == "json":
         payload = json.dumps(result.to_dict(), indent=2)
         if out_path is not None:
-            out_path.write_text(payload, encoding="utf-8")
+            try:
+                out_path.write_text(payload, encoding="utf-8")
+            except OSError as e:
+                err_console.print(f"[red]diff failed:[/red] could not write {out_path}: {e}")
+                raise typer.Exit(code=2) from e
             console.print(f"Diff written to [dim]{out_path}[/dim]")
         else:
             console.print_json(payload)
@@ -1808,7 +1812,8 @@ def diff_cmd(
         _render_diff(result)
 
     # Regression gate: nonzero exit if anything new or escalated at/above min_severity.
-    gated_new = [f for f in result.added if int(f.get("severity", 0)) >= min_severity]
+    # severity_int (not bare int) keeps a drifted/non-numeric severity from crashing the gate.
+    gated_new = [f for f in result.added if severity_int(f) >= min_severity]
     gated_escalated = [
         c for c in result.severity_changed if c.escalated and c.new_severity >= min_severity
     ]
