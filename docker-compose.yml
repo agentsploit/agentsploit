@@ -23,7 +23,13 @@ services:
     ports:
       - "8800:8800"
     volumes:
-      - ./engagements:/work/engagements
+      # A NAMED volume (not a host bind) so it inherits the image's
+      # agentsploit:agentsploit (uid 10001) ownership on first creation and is
+      # writable by the non-root container user on Linux. A host bind mount
+      # keeps the host dir's ownership and would be unwritable by uid 10001
+      # unless you chown it or run with a matching --user. To pull artifacts out,
+      # use `docker cp` or `docker run --rm -v agentsploit-engagements:/e ...`.
+      - agentsploit-engagements:/work/engagements
     healthcheck:
       # Auth-agnostic liveness: the API router requires a token, so just confirm
       # the port is accepting connections rather than asserting a 200.
@@ -37,3 +43,6 @@ services:
       retries: 3
       start_period: 10s
     restart: unless-stopped
+
+volumes:
+  agentsploit-engagements:

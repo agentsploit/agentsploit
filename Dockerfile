@@ -43,11 +43,15 @@ WORKDIR /work
 VOLUME ["/work/engagements"]
 
 # Stateless job entrypoint: each `docker run` executes one CLI invocation to
-# completion and exits with its status (0 = clean, 1 = findings/error), so a
-# scheduler (e.g. Breach360) can fan out jobs without any shared state.
+# completion and exits with its status (0 = no findings, 1 = findings or a scan
+# error, 2 = usage/auth error), so a scheduler (e.g. Breach360) can fan out jobs
+# without any shared state. On a Linux host bind mount, run as a user that owns
+# the mounted dir (`--user "$(id -u):$(id -g)"`) or use a named volume, since the
+# non-root uid 10001 cannot write a host-owned bind mount. See docs/docker.md.
 #
-#   docker run --rm -v "$PWD/engagements:/work/engagements" agentsploit \
-#       scan mcp http://target:8080 --auth /work/auth.yaml -f json -o /work/engagements/scan.json
+#   docker run --rm --user "$(id -u):$(id -g)" \
+#       -v "$PWD/engagements:/work/engagements" -v "$PWD/auth.yaml:/work/auth.yaml:ro" \
+#       agentsploit scan mcp http://target:8080 --auth /work/auth.yaml -f json -o /work/engagements/scan.json
 #
 # For the long-running web API/UI instead, see docker-compose.yml.
 ENTRYPOINT ["agentsploit"]
