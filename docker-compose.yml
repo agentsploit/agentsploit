@@ -1,0 +1,48 @@
+# Long-running AgentSploit web API + UI.
+#
+# For one-shot scan jobs, prefer the CLI entrypoint directly (stateless, one job
+# per `docker run`) - see docs/docker.md. This service is the interactive shell.
+services:
+  agentsploit-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agentsploit:latest
+    # Override the entrypoint's default (--help) to serve the API/UI. Bind
+    # 0.0.0.0 so the port is reachable outside the container (serve defaults to
+    # localhost). Read-only by default: add `--auth /work/auth.yaml` (and mount
+    # it) to enable running scans from the UI. See docs/docker.md for the token.
+    command:
+      - serve
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8800"
+      - --engagement-dir
+      - /work/engagements
+    ports:
+      - "8800:8800"
+    volumes:
+      # A NAMED volume (not a host bind) so it inherits the image's
+      # agentsploit:agentsploit (uid 10001) ownership on first creation and is
+      # writable by the non-root container user on Linux. A host bind mount
+      # keeps the host dir's ownership and would be unwritable by uid 10001
+      # unless you chown it or run with a matching --user. To pull artifacts out,
+      # use `docker cp` or `docker run --rm -v agentsploit-engagements:/e ...`.
+      - agentsploit-engagements:/work/engagements
+    healthcheck:
+      # Auth-agnostic liveness: the API router requires a token, so just confirm
+      # the port is accepting connections rather than asserting a 200.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8800), 2).close()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  agentsploit-engagements:
