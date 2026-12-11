@@ -1698,6 +1698,8 @@ def witness_scan(
     }
     actionable = any("witness" in f.tags and f.check not in status_checks for f in session.findings)
     raise typer.Exit(code=1 if actionable else 0)
+
+
 # --------------------------------------------------------------------------- diff
 
 
