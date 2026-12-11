@@ -504,6 +504,14 @@ def scan_mcp(
     out_path: Annotated[
         Path | None, typer.Option("--out", "-o", help="Output file (required for json/sarif)")
     ] = None,
+    mask: Annotated[
+        bool,
+        typer.Option(
+            "--mask",
+            help="Redact secrets/PII from findings in the report and the persisted "
+            "manifest. Canary tokens are preserved.",
+        ),
+    ] = False,
 ) -> None:
     """Scan an MCP server."""
     authorization = _load_auth(auth, training, target)
@@ -526,7 +534,7 @@ def scan_mcp(
 
     registry.get("mcp/scanner")  # ensure module is loaded and registered
     scanner = MCPScanner(check_filter=checks, credentials=credentials)
-    session = Session(authorization=authorization)
+    session = Session(authorization=authorization, mask=mask)
 
     async def _run() -> None:
         async for finding in scanner.run(target_obj, session):
