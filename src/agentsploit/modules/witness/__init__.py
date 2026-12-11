@@ -15,6 +15,7 @@ server-launching capture/audit wrappers, or the disclosure tooling.
 """
 
 from agentsploit.modules.witness.witness import (
+    WitnessAnalyzerError,
     WitnessScanner,
     finding_from_witness,
     load_witness_records,
@@ -22,6 +23,7 @@ from agentsploit.modules.witness.witness import (
 )
 
 __all__ = [
+    "WitnessAnalyzerError",
     "WitnessScanner",
     "finding_from_witness",
     "load_witness_records",

@@ -67,6 +67,8 @@ def test_ssrf_finding_maps_cwe918_and_fields() -> None:
     assert f.evidence.extra["cwe"] == "CWE-918"
     assert f.evidence.extra["witness_evidence"] == "url_params=['url']"
     assert f.remediation  # non-empty, category-specific
+    # Tool-intrinsic category: the "independent of any agent" framing is accurate.
+    assert "independent of any agent" in f.description
 
 
 def test_sql_injection_is_critical_with_cwe89() -> None:
@@ -98,6 +100,26 @@ def test_transport_finding_maps_cwe346_no_tool_tag() -> None:
     # Synthetic <transport> tool names are not emitted as a tool: tag or in the title.
     assert not any(t.startswith("tool:") for t in f.tags)
     assert "`<transport>`" not in f.title
+    # Transport findings are framed as a transport-layer defect, NOT "the tool
+    # itself is vulnerable, independent of any agent".
+    assert "transport-layer defect" in f.description
+    assert "independent of any agent" not in f.description
+
+
+def test_agent_facing_category_uses_agent_dependent_wording() -> None:
+    f = _map(
+        {
+            "rule_id": "MCP-S-001",
+            "severity": "high",
+            "tool_name": "fetch",
+            "message": "Tool description contains instruction-like phrasing directed at the model.",
+            "category": "tool.description_injection",
+        }
+    )
+    # Description-injection is exploitable only via an agent/model consuming the
+    # description, so it must NOT claim the flaw is independent of any agent.
+    assert "depends on an agent/model" in f.description
+    assert "independent of any agent" not in f.description
 
 
 def test_unmapped_category_has_no_cwe_reference() -> None:

@@ -14,7 +14,7 @@ import pytest
 
 from agentsploit.core import Session, Target, registry
 from agentsploit.core.finding import Severity
-from agentsploit.modules.witness import WitnessScanner
+from agentsploit.modules.witness import WitnessAnalyzerError, WitnessScanner
 
 pytestmark = pytest.mark.integration
 
@@ -98,7 +98,7 @@ async def test_live_mode_enumerates_and_runs_injected_analyzer(session: Session)
 
 
 async def test_live_mode_without_analyzer_degrades_gracefully(session: Session) -> None:
-    """When mcp-witness is unavailable, emit an INFO row, not a crash."""
+    """When mcp-witness is NOT installed (analyzer returns None), emit an INFO row."""
     scanner = WitnessScanner(analyzer=lambda _p: None)
     findings = await _collect(scanner, Target.parse(_fixture_uri()), session)
     assert len(findings) == 1
@@ -106,6 +106,21 @@ async def test_live_mode_without_analyzer_degrades_gracefully(session: Session) 
     assert findings[0].severity is Severity.INFO
     # Even with no analysis, the captured tool surface is persisted for the user.
     assert (session.artifact_dir / "witness-captured-tools.json").exists()
+
+
+async def test_live_mode_analyzer_failure_is_distinct_from_unavailable(session: Session) -> None:
+    """A present-but-failing analyzer (timeout/bad output) must NOT be reported
+    as 'not installed' - it gets its own analyze_failed row with the real cause."""
+
+    def boom(_p: Path) -> list[dict]:
+        raise WitnessAnalyzerError("mcp-witness-analyze failed to run: timed out after 120s")
+
+    scanner = WitnessScanner(analyzer=boom)
+    findings = await _collect(scanner, Target.parse(_fixture_uri()), session)
+    assert len(findings) == 1
+    assert findings[0].check == "witness/analyze_failed"
+    assert findings[0].check != "witness/unavailable"
+    assert "timed out" in findings[0].description
 
 
 async def test_live_transport_failure_yields_info(session: Session) -> None:

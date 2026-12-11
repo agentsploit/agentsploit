@@ -113,6 +113,46 @@ _GENERIC_REMEDIATION = (
     "input-validation, and untrusted-content handling as appropriate."
 )
 
+# Categories where the flaw is intrinsic to the tool/server and does not depend
+# on an agent consuming anything (the "independent of any agent" framing is only
+# accurate here). Injection-into-the-tool and sensitive-logging rules. The
+# transport.* and agent-facing (description_injection / annotation_lying /
+# shadowing / name_collision / overbroad) categories get different wording.
+_TOOL_INTRINSIC_CATEGORIES = frozenset(
+    {
+        "tool.input.ssrf",
+        "tool.input.sql_injection",
+        "tool.input.command_injection",
+        "tool.input.path_traversal",
+        "tool.sensitive_logging",
+    }
+)
+
+
+def _provenance_clause(category: str) -> str:
+    """Category-accurate provenance sentence appended to a finding description.
+
+    The locus and exploitation model differ by category, so the wording is
+    gated rather than a single blanket claim.
+    """
+    if category.startswith("transport."):
+        return (
+            "Reported by mcp-witness static analysis of the MCP server's HTTP "
+            "transport configuration (a transport-layer defect in the server, "
+            "not a specific tool)."
+        )
+    if category in _TOOL_INTRINSIC_CATEGORIES:
+        return (
+            "Reported by mcp-witness static analysis of the MCP server's declared "
+            "tool surface (the flaw is in the tool/server itself, independent of "
+            "any agent)."
+        )
+    return (
+        "Reported by mcp-witness static analysis of the MCP server's declared "
+        "tool surface (exploitation depends on an agent/model consuming this "
+        "declared surface)."
+    )
+
 
 def map_severity(raw: str | None) -> Severity:
     """Map an mcp-witness severity string to a Severity (unknown -> MEDIUM)."""
@@ -178,10 +218,7 @@ def finding_from_witness(
         description += f"\n\nCategory: {category}."
     if cwe_id:
         description += f" Maps to {cwe_id}."
-    description += (
-        "\n\nReported by mcp-witness static analysis of the MCP server's declared "
-        "tool surface (the tool itself is vulnerable, independent of any agent)."
-    )
+    description += "\n\n" + _provenance_clause(category)
 
     remediation = _CATEGORY_REMEDIATION.get(category, _GENERIC_REMEDIATION)
 
@@ -224,9 +261,17 @@ def finding_from_witness(
 
 # ----- analyzer invocation (live mode) ---------------------------------------
 
+
+class WitnessAnalyzerError(RuntimeError):
+    """The mcp-witness analyzer was found and run, but failed (timeout, non-zero
+    exit with no output, or unparseable output). Distinct from 'not installed',
+    which is signalled by returning None."""
+
+
 WitnessAnalyzer = Callable[[Path], "list[dict[str, Any]] | None"]
 """An analyzer hook: given a captured-tools JSON path, return witness finding
-dicts (or None if mcp-witness is unavailable). Injectable for testing."""
+dicts, or None when mcp-witness is NOT installed. If the analyzer is present
+but fails, it raises WitnessAnalyzerError. Injectable for testing."""
 
 _ANALYZE_BIN = "mcp-witness-analyze"
 _ANALYZE_TIMEOUT = 120.0
@@ -237,7 +282,12 @@ def _analyze_via_cli(captured_path: Path) -> list[dict[str, Any]] | None:
 
     This is the static, offline analyzer: it reads the captured tools/list JSON
     we wrote and runs pattern/AST rules. It makes no network calls and launches
-    no server. Returns None when the CLI is not installed.
+    no server.
+
+    Returns None only when the CLI is not installed (not on PATH). If the CLI
+    is present but the run fails - a timeout, a non-zero exit with no output, or
+    output that is not valid JSON - it raises WitnessAnalyzerError so the caller
+    can report "ran but failed" rather than mislabelling it as "not installed".
     """
     exe = shutil.which(_ANALYZE_BIN)
     if exe is None:
@@ -252,16 +302,17 @@ def _analyze_via_cli(captured_path: Path) -> list[dict[str, Any]] | None:
             check=False,  # non-zero exit just means "findings >= fail-on"; stdout still valid
         )
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning("witness.analyze_failed", error=str(e))
-        return None
+        raise WitnessAnalyzerError(f"{_ANALYZE_BIN} failed to run: {e}") from e
     stdout = proc.stdout.strip()
     if not stdout:
-        return None
+        raise WitnessAnalyzerError(
+            f"{_ANALYZE_BIN} produced no output (exit {proc.returncode}): "
+            f"{proc.stderr.strip()[:300]}"
+        )
     try:
         return load_witness_records(json.loads(stdout))
     except json.JSONDecodeError as e:
-        log.warning("witness.analyze_bad_json", error=str(e), stderr=proc.stderr[:500])
-        return None
+        raise WitnessAnalyzerError(f"{_ANALYZE_BIN} emitted invalid JSON: {e}") from e
 
 
 class WitnessScanner(Module):
@@ -351,7 +402,26 @@ class WitnessScanner(Module):
             encoding="utf-8",
         )
 
-        records = self._analyze(captured_path)
+        try:
+            records = self._analyze(captured_path)
+        except WitnessAnalyzerError as e:
+            yield self._error_finding(
+                target,
+                check="witness/analyze_failed",
+                title="mcp-witness analyzer ran but failed",
+                description=(
+                    "Enumerated the target and wrote the captured tool surface to "
+                    f"{captured_path}, and the `{_ANALYZE_BIN}` analyzer was invoked, "
+                    f"but it failed before producing findings: {e}"
+                ),
+                remediation=(
+                    "Inspect the mcp-witness analyzer (the tool is installed but did not "
+                    "complete) - e.g. re-run it directly on the captured-tools file, or "
+                    "pass a known-good report via `--report`."
+                ),
+                artifact_path=str(captured_path),
+            )
+            return
         if records is None:
             yield self._error_finding(
                 target,

@@ -23,7 +23,6 @@ from agentsploit.core import (
     RichReporter,
     SARIFReporter,
     Session,
-    Severity,
     Target,
     TrainingAuth,
     registry,
@@ -1556,8 +1555,16 @@ def witness_scan(
     reporter.emit(session)
     console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
 
-    # Exit nonzero if any real witness finding landed (ignore INFO status rows).
-    actionable = any("witness" in f.tags and f.severity > Severity.INFO for f in session.findings)
+    # Exit nonzero if any real witness rule hit landed. Gate on the synthetic
+    # status/error rows (identified by their check), not on severity, so a
+    # genuine info-severity rule hit still flips the exit code.
+    status_checks = {
+        "witness/report",
+        "witness/transport",
+        "witness/unavailable",
+        "witness/analyze_failed",
+    }
+    actionable = any("witness" in f.tags and f.check not in status_checks for f in session.findings)
     raise typer.Exit(code=1 if actionable else 0)
 
 
