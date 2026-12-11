@@ -12,8 +12,8 @@ from agentsploit.core.module import Category, Module, ModuleMeta
 from agentsploit.core.target import TargetType
 from agentsploit.modules.mapper.builder import build_graph
 from agentsploit.modules.mapper.models import Path as MapperPath
-from agentsploit.modules.mapper.models import Privilege
-from agentsploit.modules.mapper.paths import find_all_paths
+from agentsploit.modules.mapper.models import Privilege, SinkExposure
+from agentsploit.modules.mapper.paths import find_all_paths, map_sink_exposure
 from agentsploit.modules.mcp.auth import Credentials
 from agentsploit.utils.logging import get_logger
 
@@ -44,6 +44,34 @@ def _write_paths_json(out_path: Path, paths: list[MapperPath]) -> None:
                     "render": p.render(),
                 }
                 for i, p in enumerate(paths)
+            ]
+        },
+        indent=2,
+    )
+    out_path.write_text(blob, encoding="utf-8")
+
+
+def _write_exposure_json(out_path: Path, exposures: list[SinkExposure]) -> None:
+    """Persist the sink-centric blast-radius view alongside paths.json.
+
+    This is the reverse of paths.json: grouped by dangerous sink, each with the
+    distinct sources that reach it and how directly. A separate artifact (not
+    findings) so the web UI / downstream tooling can read it without duplicating
+    the per-path findings the module already emits.
+    """
+    blob = json.dumps(
+        {
+            "exposures": [
+                {
+                    "sink": e.sink.model_dump(mode="json"),
+                    "privilege": e.sink.privilege.label,
+                    "source_count": e.source_count,
+                    "shortest_hops": e.shortest_hops,
+                    "exposure_score": e.exposure_score,
+                    "sources": [s.model_dump(mode="json") for s in e.sources],
+                    "paths": [{"render": p.render(), "length": p.length} for p in e.paths],
+                }
+                for e in exposures
             ]
         },
         indent=2,
@@ -145,7 +173,49 @@ class PermissionMapper(Module):
         paths_path = session.artifact_dir / "paths.json"
         _write_paths_json(paths_path, paths)
 
-        log.info("mapper.paths", count=len(paths))
+        # Reverse view: rank dangerous sinks by blast radius and persist it as
+        # its own artifact. Same graph, same min_privilege as the forward paths.
+        exposures = map_sink_exposure(
+            graph,
+            max_length=self.max_path_length,
+            min_privilege=self.min_sink_privilege,
+        )
+        exposure_path = session.artifact_dir / "sink_exposure.json"
+        _write_exposure_json(exposure_path, exposures)
+
+        log.info("mapper.paths", count=len(paths), exposed_sinks=len(exposures))
+
+        if exposures:
+            ranked = "\n".join(
+                f"  {i}. {e.sink.name} ({e.sink.privilege.label}) - reachable from "
+                f"{e.source_count} source(s), min {e.shortest_hops} hop"
+                f"{'s' if e.shortest_hops != 1 else ''}"
+                for i, e in enumerate(exposures[:10], 1)
+            )
+            yield Finding(
+                module=self.META.name,
+                check="mapper/sink_exposure",
+                target=target.uri,
+                severity=Severity.INFO,
+                title=(
+                    f"Sink exposure: {len(exposures)} dangerous sink(s) reachable "
+                    "from untrusted sources"
+                ),
+                description=(
+                    "Reverse map (blast radius): dangerous sinks ranked by how many "
+                    "untrusted sources can reach them, worst first.\n\n"
+                    f"{ranked}\n\n"
+                    "This is the sink-centric view of the attack-path findings below. "
+                    f"Full detail persisted to {exposure_path}."
+                ),
+                remediation=(
+                    "Prioritize the sinks at the top: they are the highest-privilege "
+                    "actions reachable from the most untrusted entry points. Gating or "
+                    "namespacing one high-exposure sink can cut many attack paths at once."
+                ),
+                evidence=Evidence(artifact_path=str(exposure_path)),
+                tags=["mapper", "exposure"],
+            )
 
         if not paths:
             yield Finding(

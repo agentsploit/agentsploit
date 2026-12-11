@@ -15,8 +15,15 @@ from agentsploit.modules.mapper.models import (
     Node,
     Path,
     Privilege,
+    SinkExposure,
 )
-from agentsploit.modules.mapper.paths import find_all_paths, shortest_path
+from agentsploit.modules.mapper.paths import (
+    find_all_paths,
+    find_paths_to_sink,
+    map_sink_exposure,
+    reachable_sources,
+    shortest_path,
+)
 
 __all__ = [
     "Classification",
@@ -26,7 +33,11 @@ __all__ = [
     "Path",
     "PermissionMapper",
     "Privilege",
+    "SinkExposure",
     "find_all_paths",
+    "find_paths_to_sink",
+    "map_sink_exposure",
+    "reachable_sources",
     "shortest_path",
     "to_dot",
     "to_mermaid",

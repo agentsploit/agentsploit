@@ -115,6 +115,8 @@ Enumerates tools across multiple MCP servers, classifies each by privilege (sour
 ```bash
 agentsploit map build --targets ./examples/map-targets.yaml --auth ./auth.yaml
 agentsploit map export --graph ./engagements/<id>/<sid>/permission_graph.json -f mermaid -o graph.md
+# Reverse map: rank dangerous sinks by which untrusted sources can reach them
+agentsploit map reach --graph ./engagements/<id>/<sid>/permission_graph.json --min-privilege egress
 ```
 
 | Sink privilege | Severity |

@@ -19,6 +19,7 @@ agentsploit [--verbose|-v] <subcommand> ...
 | `run injection` | Drive a generated payload through a live agent |
 | `map build` | Build the cross-server permission graph |
 | `map export` | Export a built graph to DOT/Mermaid/JSON |
+| `map reach` | Reverse map: rank dangerous sinks by which sources can reach them |
 | `verify path` | Verify a single mapper-inferred path against a live agent |
 | `verify all-paths` | Batch-verify every path in a graph |
 | `verify fuzz-path` | Try multiple injection techniques against one path |
@@ -134,6 +135,30 @@ agentsploit map export \
   --format dot|mermaid|json \
   [--out ./graph.dot]
 ```
+
+## `map reach`
+
+Reverse map: rank dangerous sinks by which untrusted sources can reach them
+(the blast-radius view). `map build` asks "where can each source go"; `map
+reach` asks "which sources can drive this dangerous action, and how directly".
+
+```bash
+agentsploit map reach \
+  --graph ./permission_graph.json \
+  [--to <sink-tool-name>] \
+  [--min-privilege read|internal_action|egress|mutation|execution] \
+  [--max-length 4] \
+  [--format rich|json] [--out <path>]
+```
+
+- `--to` restricts the report to one sink tool (omit to rank every dangerous
+  sink). Naming a tool that is not a sink, or sits below `--min-privilege`,
+  is a parameter error.
+- Exit code is `1` when at least one reachable exposure is found and `0` when
+  none are (same convention as `map build`), so it can gate CI. A sink that
+  exists but no source can reach exits `0`.
+- `--format sarif` is not available here; use `map build --format sarif` for
+  findings output.
 
 ---
 

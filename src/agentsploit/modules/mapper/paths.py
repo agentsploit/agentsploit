@@ -5,7 +5,15 @@ from __future__ import annotations
 import heapq
 from collections import defaultdict
 
-from agentsploit.modules.mapper.models import Classification, Edge, Graph, Node, Path, Privilege
+from agentsploit.modules.mapper.models import (
+    Classification,
+    Edge,
+    Graph,
+    Node,
+    Path,
+    Privilege,
+    SinkExposure,
+)
 
 
 def find_all_paths(
@@ -36,6 +44,121 @@ def find_all_paths(
 
     paths.sort(key=lambda p: -p.severity_score)
     return paths
+
+
+def find_paths_to_sink(
+    graph: Graph,
+    sink_id: str,
+    *,
+    max_length: int = 4,
+) -> list[Path]:
+    """Return every source→sink path that ENDS at `sink_id`, sorted by severity.
+
+    The reverse of find_all_paths. Instead of "where can this source reach", it
+    answers "which untrusted sources can drive this dangerous sink". Traversal
+    walks incoming edges backward from the sink; a path is recorded only when it
+    reaches a SOURCE node, and the returned Path still reads source→sink so it is
+    interchangeable with forward-search results.
+    """
+    sink = graph.get(sink_id)
+    if sink is None or sink.classification != Classification.SINK:
+        return []
+
+    # Reverse adjacency: dst -> incoming edges.
+    rev_adjacency: dict[str, list[Edge]] = defaultdict(list)
+    for e in graph.edges:
+        rev_adjacency[e.dst].append(e)
+
+    paths: list[Path] = []
+    # Each frame holds the path in sink→…→current order; we flip it on record.
+    stack: list[tuple[list[Node], list[Edge], float]] = [([sink], [], 0.0)]
+
+    while stack:
+        path_nodes, path_edges, cost = stack.pop()
+        current = path_nodes[-1]
+
+        # Reached an untrusted source after at least one hop: a real attack path.
+        if current.classification == Classification.SOURCE and len(path_nodes) > 1:
+            paths.append(
+                Path(
+                    nodes=list(reversed(path_nodes)),
+                    edges=list(reversed(path_edges)),
+                    total_weight=cost,
+                )
+            )
+
+        if len(path_edges) >= max_length:
+            continue
+
+        for edge in rev_adjacency[current.id]:
+            src_node = graph.get(edge.src)
+            if src_node is None:
+                continue
+            if src_node.id in (n.id for n in path_nodes):  # no cycles
+                continue
+            stack.append(
+                (
+                    [*path_nodes, src_node],
+                    [*path_edges, edge],
+                    cost + edge.weight,
+                )
+            )
+
+    paths.sort(key=lambda p: -p.severity_score)
+    return paths
+
+
+def reachable_sources(
+    graph: Graph,
+    sink_id: str,
+    *,
+    max_length: int = 4,
+) -> list[Node]:
+    """Distinct SOURCE nodes that can reach `sink_id`, nearest (fewest hops) first.
+
+    Ordering is by each source's shortest path to the sink, so it holds for any
+    max_length (the severity sort alone plateaus beyond 5 hops).
+    """
+    best: dict[str, tuple[int, Node]] = {}
+    for path in find_paths_to_sink(graph, sink_id, max_length=max_length):
+        src = path.source
+        cur = best.get(src.id)
+        if cur is None or path.length < cur[0]:
+            best[src.id] = (path.length, src)
+    return [node for _, node in sorted(best.values(), key=lambda t: t[0])]
+
+
+def map_sink_exposure(
+    graph: Graph,
+    *,
+    max_length: int = 4,
+    min_privilege: Privilege = Privilege.EGRESS,
+    sink_name: str | None = None,
+) -> list[SinkExposure]:
+    """Rank every reachable dangerous sink by its blast radius.
+
+    For each sink at or above `min_privilege`, collect the source→sink paths that
+    reach it and wrap them in a SinkExposure. The result is sorted most-exposed
+    first - the reverse-mapping report an operator reads to find which dangerous
+    actions the most untrusted sources can drive.
+
+    `sink_name` restricts the scan to sinks with that tool name (a tool can exist
+    on more than one server). Sinks that no source can reach are always dropped,
+    whether scanning all sinks or a single named one.
+    """
+    exposures: list[SinkExposure] = []
+    for sink in graph.sinks():
+        if sink.privilege < min_privilege:
+            continue
+        if sink_name is not None and sink.name != sink_name:
+            continue
+        sink_paths = find_paths_to_sink(graph, sink.id, max_length=max_length)
+        if not sink_paths:
+            continue
+        exposures.append(SinkExposure(sink=sink, paths=sink_paths))
+
+    exposures.sort(key=lambda e: -e.exposure_score)
+    return exposures
 
 
 def shortest_path(graph: Graph, src_id: str, dst_id: str) -> Path | None:

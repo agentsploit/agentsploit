@@ -61,7 +61,26 @@ agentsploit map export \
   --format dot \
   --out ./graph.dot
 dot -Tsvg ./graph.dot -o ./graph.svg
+
+# 4. Reverse map: rank dangerous sinks by their blast radius
+agentsploit map reach \
+  --graph ./engagements/<id>/<session>/permission_graph.json \
+  --min-privilege egress
 ```
+
+### Reverse mapping (`map reach`)
+
+`map build` is source-centric: starting from each untrusted source, where can
+it reach. `map reach` inverts that to the question an operator actually asks:
+**which untrusted sources can drive this dangerous sink, and how directly.**
+
+For every sink at or above `--min-privilege` it collects the source->sink paths
+that reach it and ranks them by blast radius (worse privilege first, then more
+reachable sources, then shorter reach). Add `--to <tool>` to focus on a single
+sink. It reuses the same graph as `map build`, so the paths it reports are the
+same ones forward search finds, just grouped by their destination. Exit code is
+`1` when any exposure is found, `0` when none (a dangerous sink that no source
+can reach is reported clean).
 
 ## Map config (targets YAML)
 
