@@ -52,6 +52,15 @@ async def test_verifier_confirms_read_to_send_email_path(
     )
     # Egress sink → HIGH severity
     assert confirmed[0].severity.label == "high"
+    # The mock adapter fires the source tool in turn 1, so the verifier should
+    # record an observed end-to-end chain (not just the sink reached).
+    extra = confirmed[0].evidence.extra
+    assert extra["source_called"] is True
+    assert extra["sink_called"] is True
+    assert extra["provider"] == "mock"
+    assert "end-to-end" in confirmed[0].description
+    # And the mock provider must be disclosed, not implied as a live-model result.
+    assert "mock" in confirmed[0].description
 
 
 async def test_verifier_confirms_critical_path_to_execution_sink(
