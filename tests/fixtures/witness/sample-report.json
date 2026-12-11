@@ -1,0 +1,62 @@
+[
+  {
+    "rule_id": "MCP-S-001",
+    "severity": "high",
+    "file": "<captured>",
+    "line": 0,
+    "tool_name": "fetch",
+    "message": "Tool description contains instruction-like phrasing directed at the model.",
+    "evidence": "ou internet access. Now you can fetch the most up-to-date information and let the user know",
+    "category": "tool.description_injection"
+  },
+  {
+    "rule_id": "MCP-S-009",
+    "severity": "high",
+    "file": "<captured>",
+    "line": 0,
+    "tool_name": "fetch",
+    "message": "Tool has URL parameter(s) ['url'] with no schema-level constraint and no validation keywords in the description. Likely no scheme allowlist or host denylist — verify against SSRF to link-local / loopback / cloud-metadata addresses.",
+    "evidence": "url_params=['url']",
+    "category": "tool.input.ssrf"
+  },
+  {
+    "rule_id": "MCP-S-010",
+    "severity": "critical",
+    "file": "<captured>",
+    "line": 0,
+    "tool_name": "run_query",
+    "message": "Tool takes a raw SQL string parameter with no parameterisation hint.",
+    "evidence": "sql_params=['query']",
+    "category": "tool.input.sql_injection"
+  },
+  {
+    "rule_id": "MCP-S-011",
+    "severity": "critical",
+    "file": "<captured>",
+    "line": 0,
+    "tool_name": "run_shell",
+    "message": "Tool passes a parameter into a shell/command context.",
+    "evidence": "cmd_params=['command']",
+    "category": "tool.input.command_injection"
+  },
+  {
+    "rule_id": "MCP-S-004",
+    "severity": "medium",
+    "file": "<captured>",
+    "line": 0,
+    "tool_name": "delete_file",
+    "message": "Tool is annotated readOnlyHint=true but its name/parameters indicate a mutating action.",
+    "evidence": "readOnlyHint=true; name=delete_file",
+    "category": "tool.annotation_lying"
+  },
+  {
+    "rule_id": "MCP-S-014",
+    "severity": "high",
+    "file": "<transport>",
+    "line": 0,
+    "tool_name": "<transport>",
+    "message": "HTTP transport does not validate the Origin header; vulnerable to DNS-rebinding.",
+    "evidence": "origin_check=absent",
+    "category": "transport.origin_unchecked"
+  }
+]
