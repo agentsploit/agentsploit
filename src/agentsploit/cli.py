@@ -6,7 +6,7 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
@@ -1698,6 +1698,121 @@ def witness_scan(
     }
     actionable = any("witness" in f.tags and f.check not in status_checks for f in session.findings)
     raise typer.Exit(code=1 if actionable else 0)
+# --------------------------------------------------------------------------- diff
+
+
+def _render_diff(result: object) -> None:
+    """Render a SessionDiff to the console as grouped tables."""
+    from agentsploit.modules.diff import SessionDiff, severity_label
+
+    assert isinstance(result, SessionDiff)
+    counts = result.counts()
+    console.print(
+        Panel(
+            f"[bold]{result.new_label}[/bold] vs baseline [bold]{result.old_label}[/bold]\n"
+            f"[red]+{counts['added']} new[/red]   "
+            f"[green]-{counts['resolved']} resolved[/green]   "
+            f"[yellow]~{counts['severity_changed']} severity-changed[/yellow]   "
+            f"[dim]{counts['unchanged']} unchanged[/dim]",
+            title="Cross-run diff",
+            border_style="cyan",
+        )
+    )
+
+    def _finding_table(title: str, style: str, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        table = Table(title=title, title_style=style, show_lines=False)
+        table.add_column("Severity")
+        table.add_column("Module/Check")
+        table.add_column("Title")
+        table.add_column("Target", overflow="fold")
+        for f in rows:
+            table.add_row(
+                severity_label(int(f.get("severity", 0))),
+                f"{f.get('module', '')}/{f.get('check', '')}",
+                str(f.get("title", "")),
+                str(f.get("target", "")),
+            )
+        console.print(table)
+
+    _finding_table("NEW (regressions)", "red", result.added)
+    _finding_table("RESOLVED (fixed)", "green", result.resolved)
+    if result.severity_changed:
+        table = Table(title="SEVERITY CHANGED", title_style="yellow")
+        table.add_column("Old")
+        table.add_column("New")
+        table.add_column("Module/Check")
+        table.add_column("Title")
+        for c in result.severity_changed:
+            arrow = "↑" if c.escalated else "↓"
+            table.add_row(
+                severity_label(c.old_severity),
+                f"{severity_label(c.new_severity)} {arrow}",
+                f"{c.new.get('module', '')}/{c.new.get('check', '')}",
+                str(c.new.get("title", "")),
+            )
+        console.print(table)
+
+
+@app.command("diff")
+def diff_cmd(
+    old: Annotated[
+        str,
+        typer.Argument(
+            help="Baseline session: a session id, a session dir, or a session.json path"
+        ),
+    ],
+    new: Annotated[
+        str, typer.Argument(help="New session to compare against the baseline (same forms)")
+    ],
+    engagement_dir: Annotated[
+        Path,
+        typer.Option("--engagement-dir", help="Root holding <engagement>/<session>/ dirs"),
+    ] = Path("engagements"),
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json")] = "rich",
+    out_path: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Write JSON diff to this file")
+    ] = None,
+    min_severity: Annotated[
+        int,
+        typer.Option(
+            "--min-severity",
+            help="Gate: exit nonzero only on new/escalated findings at or above this "
+            "severity (0=info,1=low,2=medium,3=high,4=critical).",
+            min=0,
+            max=4,
+        ),
+    ] = 0,
+) -> None:
+    """Diff two runs' findings: show NEW (regressions), RESOLVED (fixes), and severity changes."""
+    from agentsploit.modules.diff import diff_findings, load_session_findings
+
+    try:
+        old_findings = load_session_findings(old, engagement_dir)
+        new_findings = load_session_findings(new, engagement_dir)
+    except (ValueError, OSError, json.JSONDecodeError) as e:
+        err_console.print(f"[red]diff failed:[/red] {e}")
+        raise typer.Exit(code=2) from e
+
+    result = diff_findings(old_findings, new_findings, old_label=old, new_label=new)
+
+    if out_format == "json":
+        payload = json.dumps(result.to_dict(), indent=2)
+        if out_path is not None:
+            out_path.write_text(payload, encoding="utf-8")
+            console.print(f"Diff written to [dim]{out_path}[/dim]")
+        else:
+            console.print_json(payload)
+    else:
+        _render_diff(result)
+
+    # Regression gate: nonzero exit if anything new or escalated at/above min_severity.
+    gated_new = [f for f in result.added if int(f.get("severity", 0)) >= min_severity]
+    gated_escalated = [
+        c for c in result.severity_changed if c.escalated and c.new_severity >= min_severity
+    ]
+    raise typer.Exit(code=1 if (gated_new or gated_escalated) else 0)
 
 
 if __name__ == "__main__":
