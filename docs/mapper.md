@@ -82,6 +82,38 @@ same ones forward search finds, just grouped by their destination. Exit code is
 `1` when any exposure is found, `0` when none (a dangerous sink that no source
 can reach is reported clean).
 
+### Multi-agent (cross-agent chains)
+
+A single agent often has no source->sink path, but two agents sharing a medium
+(a note store, a ticket queue, a KB) do: agent A reads untrusted content and
+writes it to the shared store; agent B reads the store and drives a dangerous
+sink. That is a cross-agent chain - neither agent alone is exploitable.
+
+Describe the agents instead of a flat target list:
+
+```yaml
+# map-agents.yaml
+agents:
+  - name: intake
+    targets:
+      - "stdio://./tests/fixtures/vulnerable_mcp/server.py"   # reads files
+      - "stdio://./tests/fixtures/shared_notes_mcp/server.py" # writes notes
+  - name: ops
+    targets:
+      - "stdio://./tests/fixtures/shared_notes_mcp/server.py" # reads notes
+      - "stdio://./tests/fixtures/vulnerable_sink_mcp/server.py"  # runs shell
+```
+
+```bash
+agentsploit map build --targets ./map-agents.yaml --training
+```
+
+Tools are scoped per agent (the same server reached by two agents becomes two
+nodes). Edges are inferred *within* each agent's own toolset, plus **cross-agent
+bridge edges** where one agent writes a shared medium another agent reads. Any
+attack path that spans more than one agent is flagged `cross-agent` in the
+findings, and `map reach` marks such sinks in a dedicated column.
+
 ## Map config (targets YAML)
 
 ```yaml

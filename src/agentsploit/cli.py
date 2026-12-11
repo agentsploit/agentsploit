@@ -692,6 +692,39 @@ def _load_map_targets(path: Path) -> list[str]:
     return [str(t) for t in targets]
 
 
+def _load_map_agents(path: Path) -> list[tuple[str, list[str]]] | None:
+    """Parse an optional multi-agent `agents:` block.
+
+    Returns a list of (agent_name, [target_uris]) when the YAML has an `agents:`
+    block, or None for the flat single-agent `targets:` form.
+    """
+    import yaml
+
+    data = yaml.safe_load(path.read_bytes())
+    if not isinstance(data, dict) or "agents" not in data:
+        return None
+    agents = data["agents"]
+    if not isinstance(agents, list) or not agents:
+        raise typer.BadParameter(f"{path}: `agents` must be a non-empty list")
+
+    groups: list[tuple[str, list[str]]] = []
+    seen: set[str] = set()
+    for i, entry in enumerate(agents):
+        if not isinstance(entry, dict) or "name" not in entry or "targets" not in entry:
+            raise typer.BadParameter(
+                f"{path}: agents[{i}] must be a mapping with `name` and `targets`"
+            )
+        name = str(entry["name"])
+        if name in seen:
+            raise typer.BadParameter(f"{path}: duplicate agent name {name!r}")
+        seen.add(name)
+        uris = entry["targets"]
+        if not isinstance(uris, list) or not uris:
+            raise typer.BadParameter(f"{path}: agent {name!r} `targets` must be a non-empty list")
+        groups.append((name, [str(u) for u in uris]))
+    return groups
+
+
 @map_app.command("build")
 def map_build(
     targets: Annotated[
@@ -736,7 +769,12 @@ def map_build(
     from agentsploit.modules.mapper.models import Privilege
     from agentsploit.modules.mcp.auth import Credentials
 
-    target_uris = _load_map_targets(targets)
+    # Multi-agent (`agents:` block) or flat (`targets:` list).
+    agent_groups = _load_map_agents(targets)
+    if agent_groups is not None:
+        target_uris = [uri for _, uris in agent_groups for uri in uris]
+    else:
+        target_uris = _load_map_targets(targets)
 
     # The "authorization target" for the map operation is a synthetic URI
     # listing the targets. We require every one of them to be in scope.
@@ -773,6 +811,7 @@ def map_build(
         credentials=credentials,
         max_path_length=max_length,
         min_sink_privilege=priv,
+        agent_groups=agent_groups,
     )
     session = Session(authorization=authorization)
     target_obj = Target.parse(target_uris[0])
@@ -919,6 +958,7 @@ def map_reach(
                 "privilege": exp.sink.privilege.label,
                 "source_count": exp.source_count,
                 "shortest_hops": exp.shortest_hops,
+                "crosses_agents": exp.crosses_agents,
                 "sources": [s.name for s in exp.sources],
                 "paths": [p.render() for p in exp.paths],
             }
@@ -946,14 +986,19 @@ def map_reach(
     table.add_column("Privilege")
     table.add_column("Sources", justify="right")
     table.add_column("Min hops", justify="right")
+    table.add_column("Cross-agent", justify="center")
     table.add_column("Reachable from")
     for exp in exposures:
+        reach = "\n".join(
+            f"{s.name}" + (f" [dim]({s.agent})[/dim]" if s.agent else "") for s in exp.sources
+        )
         table.add_row(
             f"{exp.sink.name}\n[dim]{exp.sink.server_uri}[/dim]",
             exp.sink.privilege.label,
             str(exp.source_count),
             str(exp.shortest_hops),
-            "\n".join(s.name for s in exp.sources) or "[dim]-[/dim]",
+            "[bold yellow]yes[/bold yellow]" if exp.crosses_agents else "-",
+            reach or "[dim]-[/dim]",
         )
     console.print(table)
 

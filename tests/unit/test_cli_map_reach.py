@@ -139,6 +139,7 @@ def test_reach_json_payload_shape(tmp_path: Path) -> None:
         "privilege",
         "source_count",
         "shortest_hops",
+        "crosses_agents",
         "sources",
         "paths",
     }
@@ -146,3 +147,4 @@ def test_reach_json_payload_shape(tmp_path: Path) -> None:
     assert entry["privilege"] == "execution"
     assert entry["source_count"] == 1
     assert entry["sources"] == ["read_email"]
+    assert entry["crosses_agents"] is False  # single-agent graph

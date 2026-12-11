@@ -127,6 +127,19 @@ agentsploit map build \
   [--format <fmt>] [--out <path>]
 ```
 
+The `--targets` YAML is either a flat `targets:` list (single agent) or an
+`agents:` block (multi-agent). With `agents:`, tools are scoped per agent and
+cross-agent bridge edges are inferred, so paths can span agents; such paths are
+tagged `cross-agent` in the findings:
+
+```yaml
+agents:
+  - name: intake
+    targets: ["stdio://./reader.py", "stdio://./notes.py"]
+  - name: ops
+    targets: ["stdio://./notes.py", "stdio://./shell.py"]
+```
+
 ## `map export`
 
 ```bash
