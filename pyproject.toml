@@ -46,6 +46,7 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
     "pytest-cov>=6.0.0",
+    "pytest-timeout>=2.3.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
     "types-pyyaml>=6.0.12",
@@ -128,6 +129,14 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
+# Per-test wall-clock ceiling. The whole suite runs in well under a minute, so a
+# single test exceeding 120s is a hang, not slowness. Without this, a hung test
+# (observed intermittently on the macOS CI runners' uv-installed 3.11/3.13 during
+# stdio-subprocess integration tests) burns to the job's 17-minute cancel with no
+# indication of the culprit. pytest-timeout auto-selects its method per platform:
+# `signal` on Unix/macOS (interrupts the hung test, names it, lets the suite
+# continue) and `thread` on Windows.
+timeout = 120
 addopts = [
     "-ra",
     "--strict-markers",
