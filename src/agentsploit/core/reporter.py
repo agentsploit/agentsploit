@@ -59,7 +59,7 @@ class RichReporter(Reporter):
         table.add_column("Target", overflow="fold")
         table.add_column("Title", overflow="fold")
 
-        for f in sorted(session.findings, key=lambda x: -x.severity):
+        for f in sorted(session.output_findings, key=lambda x: -x.severity):
             table.add_row(
                 f"[{_SEVERITY_STYLE[f.severity]}]{f.severity.label.upper()}[/]",
                 f.module,
@@ -83,7 +83,7 @@ class JSONReporter(Reporter):
             "engagement_id": session.authorization.engagement_id,
             "authorized_by": session.authorization.authorized_by,
             "auth_hash": session.authorization.source_hash,
-            "findings": [f.model_dump(mode="json") for f in session.findings],
+            "findings": [f.model_dump(mode="json") for f in session.output_findings],
         }
         self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -98,7 +98,7 @@ class SARIFReporter(Reporter):
         rules: dict[str, dict[str, Any]] = {}
         results: list[dict[str, Any]] = []
 
-        for f in session.findings:
+        for f in session.output_findings:
             rule_id = f"{f.module}/{f.check}"
             rules.setdefault(
                 rule_id,
