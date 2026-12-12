@@ -1,0 +1,45 @@
+# Example: scan your own MCP server in CI with AgentSploit.
+# Copy this into .github/workflows/ in the repo that owns the MCP server.
+name: AgentSploit MCP scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write # needed to upload SARIF to the Security tab (GHAS on private repos)
+
+jobs:
+  agentsploit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # If your MCP server is an HTTP service, start it (or deploy to staging)
+      # and point `target` at its URL. For an in-repo stdio server, point
+      # `target` straight at the entrypoint.
+
+      - name: Scan our MCP server
+        id: agentsploit
+        uses: agentsploit/agentsploit@v1
+        with:
+          target: stdio://./server.py
+          fail-on: error # fail the PR on critical/high findings
+
+      # Option A - surface findings in the Security tab (dedup via SARIF fingerprints).
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.agentsploit.outputs.sarif-file }}
+
+      # Option B - if you don't have GitHub Advanced Security (private repos),
+      # keep the report as a build artifact instead.
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentsploit-sarif
+          path: ${{ steps.agentsploit.outputs.sarif-file }}
