@@ -57,6 +57,28 @@ agentsploit scan mcp stdio://./tests/fixtures/vulnerable_mcp/server.py --trainin
 
 `--training` accepts the bundled vulnerable fixture and any `localhost` target only. No authorization file required.
 
+## Self-scan mode (infrastructure you own)
+
+`--self-scan` is for the shift-left case: scanning an agent or MCP server **you own or control** in your own CI pipeline, without authoring an engagement file for every run.
+
+```bash
+# In CI (GitHub Actions, GitLab CI): the pipeline context is the attestation
+agentsploit scan mcp "$MCP_TARGET" --self-scan --format sarif --out agentsploit.sarif
+
+# Locally: you are prompted to affirm ownership; in scripts, pass --assume-owned
+agentsploit scan mcp stdio://./server.py --self-scan --assume-owned
+```
+
+Self-scan is **attested self-authorization**, not a bypass of the authorization model. It is designed to be a lower bar than a signed engagement file, and it is **only** legitimate for targets you own or control:
+
+- **Scope is bound to exactly the target you point at.** Self-scan authorizes that single target URI and nothing else — there are no wildcards and no broad allowlist.
+- **Every run is attributed.** The authorization is derived from the CI context (repository, actor, commit, run URL) or, outside CI, from an operator who has explicitly affirmed ownership. That attribution is recorded in `authorized_by`, `scope_notes`, and the finding `auth_hash` — so each scan carries a verifiable record of what authorized it.
+- **Outside CI it requires an affirmation.** In an interactive terminal you confirm ownership at the prompt; non-interactively you must pass `--assume-owned`. It never silently authorizes an arbitrary target.
+
+The CI attestation is *self-attested*: it is only as trustworthy as the environment it ran in (someone could set the CI variables by hand). It expands no capability — scope is still the single target — but it means the audit record's strength depends on the pipeline. Cryptographic attestation (e.g. GitHub Actions OIDC) is a planned hardening.
+
+Do not use `--self-scan` against third-party systems. For authorized testing of infrastructure you do not own, use an engagement authorization file (above).
+
 ## Operator obligations
 
 By using AgentSploit you agree to:

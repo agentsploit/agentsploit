@@ -1,6 +1,11 @@
 """Core abstractions for AgentSploit modules."""
 
-from agentsploit.core.authorization import Authorization, AuthorizationError, TrainingAuth
+from agentsploit.core.authorization import (
+    Authorization,
+    AuthorizationError,
+    SelfScanAuth,
+    TrainingAuth,
+)
 from agentsploit.core.finding import Evidence, Finding, Severity
 from agentsploit.core.module import Category, Module, ModuleMeta
 from agentsploit.core.registry import Registry, registry
@@ -20,6 +25,7 @@ __all__ = [
     "Registry",
     "RichReporter",
     "SARIFReporter",
+    "SelfScanAuth",
     "Session",
     "Severity",
     "Target",
