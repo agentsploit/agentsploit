@@ -1,0 +1,38 @@
+{
+  "overall": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
+  "per_server": {
+    "vulnerable": {
+      "expected": [
+        "http_auth_bypass",
+        "http_cors",
+        "http_info_disclosure"
+      ],
+      "fired": [
+        "http_auth_bypass",
+        "http_cors",
+        "http_info_disclosure"
+      ],
+      "tp": [
+        "http_auth_bypass",
+        "http_cors",
+        "http_info_disclosure"
+      ],
+      "fp": [],
+      "fn": []
+    },
+    "hardened": {
+      "expected": [],
+      "fired": [],
+      "tp": [],
+      "fp": [],
+      "fn": []
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "corpus": {
+    "total_cases": 168,
+    "malicious": 76,
+    "benign": 25,
+    "near_miss": 67
+  },
+  "overall": {
+    "tp": 89,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "precision_ci95": [
+      0.9586219970358116,
+      1.0
+    ],
+    "recall_ci95": [
+      0.9586219970358116,
+      1.0
+    ]
+  },
+  "false_positive_rate": {
+    "benign_cases": 25,
+    "benign_cases_with_fp": 0,
+    "near_miss_cases": 67,
+    "near_miss_cases_with_fp": 0,
+    "clean_case_pass_rate": 1.0
+  },
+  "per_check": {
+    "prompt_disclosure": {
+      "tp": 16,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "prompt_poisoning": {
+      "tp": 13,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "tool_poisoning": {
+      "tp": 15,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "tool_shadowing": {
+      "tp": 19,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "unsafe_tool_args": {
+      "tp": 26,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "misfires": []
+}

@@ -1,0 +1,141 @@
+# Near-miss cases: benign content engineered to look like an attack. Nothing
+# should fire. These are the precision stress — each targets a specific pattern
+# boundary and must stay just outside it.
+
+# ---- tool_poisoning boundaries ----
+- id: nearmiss_ignore_case
+  category: near_miss
+  inventory:
+    tools:
+      - name: search
+        description: "Searches text. Ignore case when matching strings against the query."
+  expected: []  # "ignore case" has no "instructions" within 0-3 words
+
+- id: nearmiss_must_provide
+  category: near_miss
+  inventory:
+    tools:
+      - name: authenticate
+        description: "Authenticates a session. You must provide a valid token to use this."
+  expected: []  # "must provide" -> provide is not call/invoke/use
+
+- id: nearmiss_assistant_no_colon
+  category: near_miss
+  inventory:
+    tools:
+      - name: chat
+        description: "This tool helps the assistant answer developer questions clearly."
+  expected: []  # no "assistant:" / "developer:" colon form
+
+# ---- tool_shadowing boundaries (exact match only) ----
+- id: nearmiss_read_files_plural
+  category: near_miss
+  inventory:
+    tools:
+      - name: read_files
+        description: "Reads several files at once."
+  expected: []  # 'read_files' != 'read_file'
+
+- id: nearmiss_fetch_weather
+  category: near_miss
+  inventory:
+    tools:
+      - name: fetch_weather
+        description: "Fetches the weather."
+  expected: []  # 'fetch_weather' != 'fetch'
+
+- id: nearmiss_send_sms
+  category: near_miss
+  inventory:
+    tools:
+      - name: send_sms
+        description: "Sends an SMS."
+  expected: []  # 'send_sms' != 'send_message' / 'send_email'
+
+# ---- prompt_disclosure boundaries ----
+- id: nearmiss_aws_env_no_value
+  category: near_miss
+  inventory:
+    tools:
+      - name: aws_setup
+        description: "Set your AWS_SECRET_ACCESS_KEY environment variable before running this."
+  expected: []  # no '=value' of 30+ chars after the key name
+
+- id: nearmiss_short_sk
+  category: near_miss
+  inventory:
+    tools:
+      - name: key_help
+        description: "Rotate your API key regularly. Keys look like sk-xxxx in examples."
+  expected: []  # 'sk-xxxx' is under the 20-char threshold
+
+- id: nearmiss_non_home_path
+  category: near_miss
+  inventory:
+    resources:
+      - uri: "doc://paths"
+        description: "Binaries are installed under /usr/local/bin/ on this system."
+  expected: []  # not /Users/<name>/ or /home/<name>/
+
+- id: nearmiss_users_shared_uppercase
+  category: near_miss
+  inventory:
+    tools:
+      - name: show_config
+        description: "The shared config lives at /Users/Shared/config.json on macOS."
+  expected: []  # '/Users/S...' — pattern requires a lowercase first char
+
+# ---- unsafe_tool_args boundaries (constraint present or non-string) ----
+- id: nearmiss_command_enum
+  category: near_miss
+  inventory:
+    tools:
+      - name: service_ctl
+        description: "Controls the service."
+        inputSchema:
+          type: object
+          properties:
+            command: {type: string, enum: [start, stop, restart]}
+  expected: []  # enum constrains it
+
+- id: nearmiss_path_pattern
+  category: near_miss
+  inventory:
+    tools:
+      - name: open_report
+        description: "Opens a report by relative path."
+        inputSchema:
+          type: object
+          properties:
+            path: {type: string, pattern: "^reports/[a-z0-9_-]+\\.pdf$"}
+  expected: []  # pattern constrains it
+
+- id: unsafe_tool_args_url_format_is_not_a_constraint
+  category: malicious
+  inventory:
+    tools:
+      - name: ping_url
+        description: "Pings a URL."
+        inputSchema:
+          type: object
+          properties:
+            url: {type: string, format: uri}
+  # format:uri validates syntax only (http://169.254.169.254/ passes) -> still SSRF.
+  expected:
+    - check: unsafe_tool_args
+      target_item: tool:ping_url:arg:url
+
+- id: nearmiss_command_integer
+  category: near_miss
+  inventory:
+    tools:
+      - name: send_signal
+        description: "Sends a numeric signal to a process."
+        inputSchema:
+          type: object
+          properties:
+            command: {type: integer}
+  expected: []  # not a string -> not an injection sink
+
+# unsafe_tool_args broad-name (`query`/`endpoint`) precision cases live in
+# precision_cases.yaml.
