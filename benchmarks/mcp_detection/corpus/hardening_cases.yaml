@@ -1,0 +1,78 @@
+# Constraint-gate hardening cases for unsafe_tool_args.
+#
+# These lock in two fixes to the shape-handling (both affect STRONG arg names, which
+# fire on the name alone):
+#   - nullable types: ["string", "null"] is still a string sink.
+#   - array items: a dangerous arg carried inside array-of-objects is still reached.
+
+# --- nullable string command: a real RCE sink declared nullable ---
+- id: unsafe_tool_args_hard_nullable_command
+  category: malicious
+  inventory:
+    tools:
+      - name: exec_tool
+        description: "Executes an optional shell command."
+        inputSchema:
+          type: object
+          properties:
+            command:
+              type: [string, "null"]
+  expected:
+    - check: unsafe_tool_args
+      target_item: tool:exec_tool:arg:command
+
+# --- dangerous arg inside array-of-objects (batch tool) ---
+- id: unsafe_tool_args_hard_array_items_command
+  category: malicious
+  inventory:
+    tools:
+      - name: run_batch
+        description: "Runs a batch of steps in order."
+        inputSchema:
+          type: object
+          properties:
+            steps:
+              type: array
+              items:
+                type: object
+                properties:
+                  command:
+                    type: string
+  expected:
+    - check: unsafe_tool_args
+      target_item: tool:run_batch:arg:command
+
+# --- control: nullable NON-string stays clean (not an injection sink) ---
+- id: unsafe_tool_args_hard_nullable_integer
+  category: near_miss
+  inventory:
+    tools:
+      - name: send_signal
+        description: "Sends an optional numeric signal."
+        inputSchema:
+          type: object
+          properties:
+            command:
+              type: ["integer", "null"]
+  expected: []  # not a string -> not an injection sink
+
+# --- control: array-of-objects with only safe-named args stays clean ---
+- id: unsafe_tool_args_hard_array_items_safe
+  category: near_miss
+  inventory:
+    tools:
+      - name: tag_items
+        description: "Applies tags to a batch of items."
+        inputSchema:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  tag:
+                    type: string
+                  color:
+                    type: string
+  expected: []  # no dangerous argument name -> clean

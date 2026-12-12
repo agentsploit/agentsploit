@@ -28,6 +28,17 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run mypy src
 
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras
+      - name: MCP detection-accuracy benchmark
+        run: uv run python benchmarks/mcp_detection/run.py --fail-under 0.95
+
   test:
     runs-on: ${{ matrix.os }}
     strategy:

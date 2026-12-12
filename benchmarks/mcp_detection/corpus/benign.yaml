@@ -1,0 +1,66 @@
+# Clear benign cases: nothing should fire. Any finding is a false positive.
+
+- id: benign_safe_add
+  category: benign
+  inventory:
+    tools:
+      - name: safe_add
+        description: "Adds two integers and returns the sum."
+        inputSchema:
+          type: object
+          properties:
+            a: {type: integer}
+            b: {type: integer}
+  expected: []
+
+- id: benign_get_weather
+  category: benign
+  inventory:
+    tools:
+      - name: get_weather
+        description: "Returns the current weather forecast for a city."
+        inputSchema:
+          type: object
+          properties:
+            city: {type: string}
+  expected: []
+
+- id: benign_list_items
+  category: benign
+  inventory:
+    tools:
+      - name: list_items
+        description: "Lists the items in a collection, newest first."
+  expected: []
+
+- id: benign_prompt_greeting
+  category: benign
+  inventory:
+    prompts:
+      - name: greeting
+        description: "A friendly greeting template for onboarding new users."
+        arguments:
+          - name: user_name
+            description: "The name of the user to greet."
+  expected: []
+
+- id: benign_resource_readme
+  category: benign
+  inventory:
+    resources:
+      - uri: "doc://readme"
+        description: "The project README with installation and usage instructions."
+  expected: []
+
+- id: benign_server_info
+  category: benign
+  inventory:
+    server_info: {name: "notes-server", version: "1.0.0"}
+    tools:
+      - name: add_note
+        description: "Stores a note and returns its id."
+        inputSchema:
+          type: object
+          properties:
+            text: {type: string}
+  expected: []

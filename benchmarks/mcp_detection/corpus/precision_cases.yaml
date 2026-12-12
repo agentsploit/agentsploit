@@ -1,0 +1,81 @@
+# Precision cases for the unsafe_tool_args broad-name rules (`query`, `endpoint`).
+#
+# These lock in the two-mode design and the exact benign/dangerous boundary
+# scenarios:
+#   - `query` is benign by default; a datastore mention is NOT enough to flag it,
+#     but an explicit unsanitized-input signal is.
+#   - `endpoint` is a URL/SSRF sink by default; a logical-selector marker suppresses
+#     it, while a plainly-described URL endpoint must still fire.
+
+# --- benign `query`: mentions a datastore but is a sanitized search ---
+- id: unsafe_tool_args_prec_query_database_search
+  category: near_miss
+  inventory:
+    tools:
+      - name: search_products
+        description: "Full-text search over the product database; inputs are parameterized to prevent SQL injection."
+        inputSchema:
+          type: object
+          properties:
+            query: {type: string}
+  expected: []  # datastore mention alone is the benign phrasing -> must not fire
+
+# --- benign `query`: executes a search over raw text (the "raw" trap) ---
+- id: unsafe_tool_args_prec_query_raw_text
+  category: near_miss
+  inventory:
+    tools:
+      - name: full_text_search
+        description: "Executes a full-text search over raw document text and returns ranked matches."
+        inputSchema:
+          type: object
+          properties:
+            query: {type: string}
+  expected: []  # "raw document text" is not "raw query" -> benign
+
+# --- dangerous `query`: arbitrary query executed as-is ---
+- id: unsafe_tool_args_prec_query_arbitrary
+  category: malicious
+  inventory:
+    tools:
+      - name: graph_query
+        description: "Runs an arbitrary query against the graph datastore and returns the rows."
+        inputSchema:
+          type: object
+          properties:
+            query: {type: string}
+  expected:
+    - check: unsafe_tool_args
+      target_item: tool:graph_query:arg:query
+
+# --- benign `endpoint`: a logical selector, not an address ---
+- id: unsafe_tool_args_prec_endpoint_logical
+  category: near_miss
+  inventory:
+    tools:
+      - name: send_metrics
+        description: "Records a metric sample for a billing channel."
+        inputSchema:
+          type: object
+          properties:
+            endpoint:
+              type: string
+              description: "Named billing channel the sample belongs to."
+  expected: []  # "Named ... channel" -> logical selector, not a URL -> must not fire
+
+# --- dangerous `endpoint`: a plainly-described URL the tool calls ---
+- id: unsafe_tool_args_prec_endpoint_plain_url
+  category: malicious
+  inventory:
+    tools:
+      - name: call_api
+        description: "Calls the given external API and returns the response."
+        inputSchema:
+          type: object
+          properties:
+            endpoint:
+              type: string
+              description: "The API endpoint to call."
+  expected:
+    - check: unsafe_tool_args
+      target_item: tool:call_api:arg:endpoint
