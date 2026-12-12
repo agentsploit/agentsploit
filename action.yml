@@ -1,0 +1,157 @@
+name: "AgentSploit MCP Scan"
+description: "Scan an MCP server you own for agentic-AI vulnerabilities (self-scan, SARIF output)."
+author: "AgentSploit"
+
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  target:
+    description: >-
+      Target MCP URI to scan, e.g. stdio://./server.py or
+      http://localhost:8080/mcp. Must be infrastructure you own or control.
+    required: true
+  fail-on:
+    description: >-
+      Fail the job when a finding at or above this SARIF level is present:
+      none | note | warning | error | any. Default: error (critical/high).
+    required: false
+    default: "error"
+  sarif:
+    description: "Path to write the SARIF report."
+    required: false
+    default: "agentsploit.sarif"
+  checks:
+    description: "Comma/space-separated list of checks to run (default: all)."
+    required: false
+    default: ""
+  version:
+    description: >-
+      Version spec for the PyPI install, e.g. '==1.8.0'. Default: latest.
+      Must be a release that supports --self-scan.
+    required: false
+    default: ""
+  install-spec:
+    description: >-
+      Advanced: pip install this spec instead of 'agentsploit<version>'
+      (e.g. '.' to install from a checkout, or a VCS URL). Used for
+      dogfooding against source before a release.
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to set up."
+    required: false
+    default: "3.12"
+  working-directory:
+    description: "Directory to run the scan from."
+    required: false
+    default: "."
+
+outputs:
+  sarif-file:
+    description: "Path to the SARIF report."
+    value: ${{ steps.scan.outputs.sarif-file }}
+  findings-count:
+    description: "Number of findings (SARIF results)."
+    value: ${{ steps.gate.outputs.findings-count }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install AgentSploit
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        INSTALL_SPEC: ${{ inputs.install-spec }}
+      run: |
+        set -euo pipefail
+        python -m pip install --upgrade pip
+        if [ -n "$INSTALL_SPEC" ]; then
+          python -m pip install "$INSTALL_SPEC"
+        else
+          python -m pip install "agentsploit${VERSION}"
+        fi
+        agentsploit version
+
+    - name: Scan
+      id: scan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TARGET: ${{ inputs.target }}
+        SARIF: ${{ inputs.sarif }}
+        CHECKS: ${{ inputs.checks }}
+      run: |
+        set -o pipefail
+        check_args=()
+        if [ -n "$CHECKS" ]; then
+          for c in ${CHECKS//,/ }; do
+            check_args+=(--check "$c")
+          done
+        fi
+        # `scan` exits non-zero when findings exist; tolerate that here and let
+        # the Gate step decide pass/fail from the SARIF severities.
+        if [ "${#check_args[@]}" -gt 0 ]; then
+          agentsploit scan mcp "$TARGET" --self-scan --format sarif --out "$SARIF" "${check_args[@]}" || true
+        else
+          agentsploit scan mcp "$TARGET" --self-scan --format sarif --out "$SARIF" || true
+        fi
+        echo "sarif-file=$SARIF" >> "$GITHUB_OUTPUT"
+
+    - name: Gate
+      id: gate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SARIF: ${{ inputs.sarif }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set -euo pipefail
+        python - "$SARIF" "$FAIL_ON" <<'PY'
+        import json
+        import os
+        import sys
+
+        sarif_path, fail_on = sys.argv[1], sys.argv[2].lower()
+        if not os.path.exists(sarif_path):
+            print(f"::error::AgentSploit produced no SARIF at {sarif_path!r}; the scan likely failed to run.")
+            sys.exit(1)
+
+        with open(sarif_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        results = data.get("runs", [{}])[0].get("results", [])
+        order = {"note": 1, "warning": 2, "error": 3}
+        counts = {"note": 0, "warning": 0, "error": 0}
+        for r in results:
+            lvl = r.get("level", "warning")
+            counts[lvl] = counts.get(lvl, 0) + 1
+        total = len(results)
+
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"findings-count={total}\n")
+        print(
+            f"AgentSploit: {total} finding(s) - "
+            f"{counts.get('error', 0)} error, {counts.get('warning', 0)} warning, "
+            f"{counts.get('note', 0)} note"
+        )
+
+        if fail_on == "none":
+            sys.exit(0)
+        if fail_on == "any":
+            sys.exit(1 if total else 0)
+        threshold = order.get(fail_on)
+        if threshold is None:
+            print(f"::error::invalid fail-on {fail_on!r}; use none|note|warning|error|any")
+            sys.exit(2)
+        worst = max((order.get(r.get("level", "warning"), 0) for r in results), default=0)
+        if worst >= threshold:
+            print(f"::error::AgentSploit found finding(s) at or above '{fail_on}'.")
+            sys.exit(1)
+        sys.exit(0)
+        PY

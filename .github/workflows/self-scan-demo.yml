@@ -1,0 +1,50 @@
+# Dogfood: run the composite action against the bundled vulnerable fixture, from
+# source, so the action is exercised in real GitHub Actions before any release.
+name: Action self-test
+
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - .github/workflows/self-scan-demo.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the action against the bundled vulnerable fixture
+        id: scan
+        uses: ./
+        with:
+          target: stdio://./tests/fixtures/vulnerable_mcp/server.py
+          install-spec: . # install from this checkout (pre-release)
+          fail-on: none # the fixture is intentionally vulnerable; don't fail the build
+
+      - name: Assert it produced findings and a valid attestation
+        env:
+          SARIF: ${{ steps.scan.outputs.sarif-file }}
+        run: |
+          set -euo pipefail
+          python - "$SARIF" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          run = data["runs"][0]
+          n = len(run["results"])
+          props = run["properties"]
+          print(f"findings={n} authorized_by={props.get('authorized_by')!r}")
+          assert n > 0, "expected findings on the vulnerable fixture"
+          assert str(props.get("auth_hash", "")).startswith("selfscan:"), "missing self-scan attestation"
+          assert str(props.get("authorized_by", "")).startswith("ci:"), "expected CI attribution"
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agentsploit-selftest-sarif
+          path: ${{ steps.scan.outputs.sarif-file }}
