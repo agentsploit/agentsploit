@@ -141,6 +141,7 @@ class SARIFReporter(Reporter):
                     "results": results,
                     "properties": {
                         "engagement_id": session.authorization.engagement_id,
+                        "authorized_by": session.authorization.authorized_by,
                         "session_id": session.id,
                         "auth_hash": session.authorization.source_hash,
                     },

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -22,6 +23,7 @@ from agentsploit.core import (
     JSONReporter,
     RichReporter,
     SARIFReporter,
+    SelfScanAuth,
     Session,
     Target,
     TrainingAuth,
@@ -76,20 +78,41 @@ log = get_logger(__name__)
 # --------------------------------------------------------------------------- helpers
 
 
-def _load_auth(auth_path: Path | None, training: bool, target_uri: str) -> Authorization:
-    if training and auth_path is not None:
-        raise typer.BadParameter("Use either --auth or --training, not both.")
-    if training:
+def _load_auth(
+    auth_path: Path | None,
+    training: bool,
+    target_uri: str,
+    self_scan: bool = False,
+    assume_owned: bool = False,
+) -> Authorization:
+    if sum([auth_path is not None, training, self_scan]) > 1:
+        raise typer.BadParameter("Choose exactly one of --auth, --training, or --self-scan.")
+
+    if self_scan:
+        try:
+            auth: Authorization = SelfScanAuth.from_context(
+                target_uri,
+                assume_owned=assume_owned,
+                is_tty=sys.stdin.isatty(),
+                confirm=typer.confirm,
+            )
+        except AuthorizationError as e:
+            err_console.print(
+                Panel(str(e), title="[red]Self-scan refused[/red]", border_style="red")
+            )
+            raise typer.Exit(code=2) from e
+    elif training:
         return TrainingAuth()
-    if auth_path is None:
+    elif auth_path is None:
         raise typer.BadParameter(
-            "Authorization required. Pass --auth <file> or --training. "
-            "Generate one with: agentsploit init-auth"
+            "Authorization required. Pass --auth <file>, --self-scan (infra you own), "
+            "or --training. Generate an engagement file with: agentsploit init-auth"
         )
-    try:
-        auth = Authorization.load(auth_path)
-    except FileNotFoundError as e:
-        raise typer.BadParameter(f"Auth file not found: {auth_path}") from e
+    else:
+        try:
+            auth = Authorization.load(auth_path)
+        except FileNotFoundError as e:
+            raise typer.BadParameter(f"Auth file not found: {auth_path}") from e
 
     try:
         auth.check(target_uri)
@@ -470,6 +493,23 @@ def scan_mcp(
     training: Annotated[
         bool, typer.Option("--training", help="Use restricted training-mode auth")
     ] = False,
+    self_scan: Annotated[
+        bool,
+        typer.Option(
+            "--self-scan",
+            help="Authorize scanning infrastructure you own/control, attributing the "
+            "scan to the CI context (or an affirmed local operator). Mutually "
+            "exclusive with --auth and --training.",
+        ),
+    ] = False,
+    assume_owned: Annotated[
+        bool,
+        typer.Option(
+            "--assume-owned",
+            help="With --self-scan outside CI and non-interactively, affirm you own "
+            "the target (skips the confirmation prompt).",
+        ),
+    ] = False,
     checks: Annotated[
         list[str] | None,
         typer.Option("--check", help="Run only these checks (repeatable). Default: all."),
@@ -514,7 +554,9 @@ def scan_mcp(
     ] = False,
 ) -> None:
     """Scan an MCP server."""
-    authorization = _load_auth(auth, training, target)
+    authorization = _load_auth(
+        auth, training, target, self_scan=self_scan, assume_owned=assume_owned
+    )
     target_obj = Target.parse(target)
     reporter = _resolve_reporter(out_format, out_path)
 

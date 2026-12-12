@@ -35,6 +35,8 @@ agentsploit [--verbose|-v] <subcommand> ...
 | `--verbose`, `-v` | top-level | Verbose structured logging to stderr |
 | `--training` | scan / run / map / verify / poison | Use restricted training-mode auth (bundled fixtures + localhost only) - no `--auth` file required |
 | `--auth <path>` | scan / run / map / verify / poison | Authorization YAML defining engagement scope |
+| `--self-scan` | scan mcp | Attested self-authorization for infrastructure you own; attributes the scan to the CI context (or an affirmed local operator). See [AUTHORIZATION.md](../AUTHORIZATION.md#self-scan-mode-infrastructure-you-own) |
+| `--assume-owned` | scan mcp | With `--self-scan` outside CI and non-interactively, affirm ownership (skips the prompt) |
 | `--format`, `-f` | scan / run / map build / verify / poison | `rich` \| `json` \| `sarif` |
 | `--out`, `-o` | (with `--format json|sarif`) | Required output path |
 
@@ -75,7 +77,7 @@ agentsploit init-auth \
 
 ```bash
 agentsploit scan mcp <TARGET-URI> \
-  [--auth <yaml>] [--training] \
+  [--auth <yaml>] [--training] [--self-scan [--assume-owned]] \
   [--check <name>] ... \
   [--header "Key: Value"] ... \
   [--auth-bearer <token>] [--auth-bearer-env <NAME>] \
