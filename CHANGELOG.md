@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-12
+
+Shift-left self-scan, a CI-gated detection-accuracy benchmark, and precision/evasion fixes to the MCP checks.
+
+### Added
+
+- **`--self-scan` authorization mode** for `scan mcp`: attested self-authorization
+  for infrastructure you own, so you can scan your own agents and MCP servers in CI
+  without hand-authoring an engagement file. The scan is attributed to the CI context
+  (GitHub Actions / GitLab CI: repository, actor, commit, run URL) or, outside CI, to a
+  local operator who explicitly affirms ownership. Scope binds to exactly the target
+  scanned; it never silently authorizes an arbitrary target. See `AUTHORIZATION.md`.
+- **GitHub Action** (`agentsploit/agentsploit@v1`): run `scan mcp --self-scan` on every
+  push and pull request, emit SARIF, and gate the build on severity via `fail-on`.
+  Documented in `docs/github-action.md`, with a copy-paste workflow in
+  `examples/github-action/`.
+- **MCP detection-accuracy benchmark** (`benchmarks/mcp_detection/`): a deterministic,
+  offline precision/recall/F1 harness over a 168-case labelled corpus, wired into CI
+  with a `--fail-under` gate. Baseline: precision/recall 100%, F1 1.000, zero false
+  positives on the near-miss slice.
+- **Contributor License Agreement** (`CLA.md`), referenced from `CONTRIBUTING.md`, to
+  keep the project's future licensing options open for contributions made going forward.
+
+### Changed
+
+- **`unsafe_tool_args` precision**: the broad argument names `query` and `endpoint` no
+  longer fire on the name alone. `query` fires only in a raw-execution context (an
+  execution verb together with a query-engine term, or an explicit raw-query phrase);
+  `endpoint` fires as a URL/SSRF sink unless the context marks it a logical selector.
+  Strong names (`command`, `url`, `path`, ...) are unchanged.
+- SARIF reports now include `authorized_by` in `run.properties`, alongside
+  `engagement_id` and `auth_hash`.
+
+### Fixed
+
+- **Injection-tag evasion**: `<system>` and `[INST]`/`[/INST]` tags preceded by
+  whitespace, punctuation, or line start are now detected in `tool_poisoning` and
+  `prompt_poisoning`. A leading `\b` anchor previously matched only when a word
+  character immediately preceded the tag, missing the common case.
+- **`unsafe_tool_args` schema-shape gaps**: nullable strings (`["string", "null"]`),
+  dangerous arguments nested in array `items`, and URL arguments constrained only by
+  `format: "uri"` (which validates syntax, not destination) are now all handled.
+
 ## [1.7.0] - 2026-10-22
 
 Static MCP source survey, plus two community-contributed checks.

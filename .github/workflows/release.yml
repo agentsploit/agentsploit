@@ -2,7 +2,10 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    # Only full semver tags (v1.8.0) publish to PyPI. The Action's moving major
+    # pointer (v1) deliberately does NOT match, so re-tagging v1 never
+    # re-triggers a release / duplicate publish.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
