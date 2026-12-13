@@ -17,7 +17,7 @@ A vulnerability in AgentSploit (the framework, not a target it scans) means: a w
 **Report privately** via:
 
 - **GitHub Security Advisories** (preferred): https://github.com/agentsploit/agentsploit/security/advisories/new
-- **Email**: security@agentsploit.dev
+- **Email**: agentsploit.security@gmail.com
 
 Please include:
 
