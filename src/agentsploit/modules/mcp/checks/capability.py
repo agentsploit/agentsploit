@@ -25,6 +25,11 @@ EXECUTION = "execution"
 MUTATION = "mutation"
 EGRESS = "egress"
 
+# Data-flow legs for the lethal-trifecta composition check. EGRESS (above) is
+# the third leg and is detected by tool_capabilities().
+PRIVATE_READ = "private_read"
+UNTRUSTED_INPUT = "untrusted_input"
+
 # Single-word name tokens (matched against the tool-name token set, so "resend"
 # does not match "send" and "created_at" does not match on "create").
 _EXECUTION_TOKENS = frozenset(
@@ -59,19 +64,25 @@ _EGRESS_TOKENS = frozenset(
         "webhook",
         "upload",
         "share",
-        "email",
-        "transfer",
-        "payment",
-        "charge",
         "exfiltrate",
         "deploy",
     }
 )
+# "email"/"payment"/"transfer"/"charge" are NOT bare egress tokens: a noun like
+# read_email or list_payments reads data, it does not send it. The egress sense
+# comes from the verb form, carried by _EGRESS_PHRASES (send_email, make_payment).
 
 # Multi-word name substrings (matched against the whole lowercased name).
 _EXECUTION_PHRASES = ("run_command", "run_script", "run_shell")
 _MUTATION_PHRASES = ("write_file", "edit_file", "git_commit")
-_EGRESS_PHRASES = ("send_email", "send_message", "send_sms", "git_push", "make_payment")
+_EGRESS_PHRASES = (
+    "send_email",
+    "send_message",
+    "send_sms",
+    "git_push",
+    "make_payment",
+    "transfer_funds",
+)
 
 # Argument names that reveal a capability regardless of the tool name.
 _DANGEROUS_ARGS: dict[str, str] = {
@@ -101,6 +112,90 @@ _DESC_PHRASES: tuple[tuple[str, str], ...] = (
     ("posts to", EGRESS),
     ("uploads ", EGRESS),
     ("transfers funds", EGRESS),
+)
+
+# --- data-flow leg keyword sets (for lethal_trifecta) -----------------------
+# A read verb paired with a private-data noun => the tool reads private data.
+_READ_VERB_TOKENS = frozenset(
+    {"read", "get", "list", "load", "query", "dump", "export", "cat", "retrieve", "search"}
+)
+_PRIVATE_DATA_TOKENS = frozenset(
+    {
+        "file",
+        "files",
+        "secret",
+        "secrets",
+        "credential",
+        "credentials",
+        "env",
+        "config",
+        "database",
+        "db",
+        "record",
+        "records",
+        "row",
+        "note",
+        "notes",
+        "contact",
+        "contacts",
+        "document",
+        "documents",
+        "email",
+        "emails",
+        "mail",
+        "message",
+        "messages",
+        "inbox",
+        "calendar",
+        "photo",
+        "photos",
+        "history",
+        "key",
+        "keys",
+        "token",
+        "password",
+        "vault",
+        "profile",
+    }
+)
+# Verbs/nouns that mean the tool pulls in content an attacker can influence.
+_UNTRUSTED_TOKENS = frozenset(
+    {"fetch", "browse", "scrape", "crawl", "http", "web", "url", "request", "download"}
+)
+_UNTRUSTED_SOURCE_TOKENS = frozenset(
+    {
+        "email",
+        "emails",
+        "mail",
+        "inbox",
+        "message",
+        "messages",
+        "issue",
+        "issues",
+        "comment",
+        "comments",
+        "review",
+        "reviews",
+        "ticket",
+        "tickets",
+        "mention",
+        "mentions",
+        "feed",
+        "rss",
+        "webhook",
+        "webpage",
+    }
+)
+_UNTRUSTED_DESC_PHRASES = (
+    "from the web",
+    "web page",
+    "webpage",
+    "fetches a url",
+    "fetches the url",
+    "external url",
+    "arbitrary url",
+    "http request",
+    "remote content",
 )
 
 _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
@@ -141,3 +236,43 @@ def tool_capabilities(tool: dict[str, Any]) -> set[str]:
                 caps.add(cap)
 
     return caps
+
+
+def dataflow_labels(tool: dict[str, Any]) -> set[str]:
+    """Return which lethal-trifecta legs this tool contributes.
+
+    A subset of ``{PRIVATE_READ, UNTRUSTED_INPUT, EGRESS}``:
+      * PRIVATE_READ    - a read verb paired with a private-data noun;
+      * UNTRUSTED_INPUT - pulls in content an attacker can influence (web
+        fetch, or reading an inbound channel like email/issues/comments);
+      * EGRESS          - can send data outward (reuses tool_capabilities).
+
+    Heuristic and declared-surface only. A single tool can contribute more than
+    one leg - e.g. an email reader is both private data and untrusted content,
+    which is exactly why email assistants are a classic trifecta.
+    """
+    labels: set[str] = set()
+
+    name = str(tool.get("name", ""))
+    tokens = _name_tokens(name)
+    description = tool.get("description")
+    ldesc = description.lower() if isinstance(description, str) else ""
+
+    # PRIVATE_READ: a read verb AND a private-data noun in the name.
+    if (tokens & _READ_VERB_TOKENS) and (tokens & _PRIVATE_DATA_TOKENS):
+        labels.add(PRIVATE_READ)
+
+    # UNTRUSTED_INPUT: web-ingestion verb/noun, OR reading an inbound channel
+    # (a read verb + an inbound-source noun), OR a telltale description phrase.
+    reads_inbound = (tokens & _READ_VERB_TOKENS) and (tokens & _UNTRUSTED_SOURCE_TOKENS)
+    if (
+        (tokens & _UNTRUSTED_TOKENS)
+        or reads_inbound
+        or any(p in ldesc for p in _UNTRUSTED_DESC_PHRASES)
+    ):
+        labels.add(UNTRUSTED_INPUT)
+
+    if EGRESS in tool_capabilities(tool):
+        labels.add(EGRESS)
+
+    return labels
