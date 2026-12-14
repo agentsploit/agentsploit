@@ -124,6 +124,9 @@ def _validate_sarif_basics(sarif: dict) -> None:
         assert config.get("level") in {"none", "note", "warning", "error"}, (
             f"rule {rule.get('id')} has invalid level {config.get('level')!r}"
         )
+        # helpUri, when present, must be a real URI - never the empty string a
+        # strict consumer (GitHub Code Scanning) rejects.
+        assert "helpUri" not in rule or rule["helpUri"], f"rule {rule.get('id')} has empty helpUri"
 
     results = run.get("results") or []
     for r in results:
@@ -131,3 +134,8 @@ def _validate_sarif_basics(sarif: dict) -> None:
         assert r.get("level") in {"none", "note", "warning", "error"}
         msg = r.get("message") or {}
         assert isinstance(msg.get("text"), str)
+        # Every result must carry at least one location or GitHub Code Scanning
+        # drops it / rejects the upload.
+        locations = r.get("locations") or []
+        assert locations, f"result for {r.get('ruleId')} has no locations"
+        assert locations[0].get("logicalLocations"), "location missing logicalLocations"

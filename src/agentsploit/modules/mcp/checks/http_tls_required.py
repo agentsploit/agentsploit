@@ -25,6 +25,7 @@ _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}  # noqa: S104  # 
 class HTTPTLSRequiredProbe(Probe):
     NAME: ClassVar[str] = "http_tls_required"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
+    CWE: ClassVar[str] = "CWE-319"  # Cleartext Transmission of Sensitive Information
     APPLIES_TO: ClassVar[tuple[TargetType, ...]] = (
         TargetType.MCP_HTTP,
         TargetType.MCP_SSE,

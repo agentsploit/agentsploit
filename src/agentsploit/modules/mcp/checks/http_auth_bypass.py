@@ -38,6 +38,7 @@ _INITIALIZE_RPC = {
 class HTTPAuthBypassProbe(Probe):
     NAME: ClassVar[str] = "http_auth_bypass"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
+    CWE: ClassVar[str] = "CWE-306"  # Missing Authentication for Critical Function
     APPLIES_TO: ClassVar[tuple[TargetType, ...]] = (
         TargetType.MCP_HTTP,
         TargetType.MCP_SSE,

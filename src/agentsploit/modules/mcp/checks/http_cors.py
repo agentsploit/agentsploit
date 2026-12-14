@@ -30,6 +30,7 @@ _PROBE_ORIGIN = "https://evil.example.com"
 class HTTPCORSProbe(Probe):
     NAME: ClassVar[str] = "http_cors"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
+    CWE: ClassVar[str] = "CWE-942"  # Permissive Cross-domain Policy with Untrusted Domains
     APPLIES_TO: ClassVar[tuple[TargetType, ...]] = (
         TargetType.MCP_HTTP,
         TargetType.MCP_SSE,

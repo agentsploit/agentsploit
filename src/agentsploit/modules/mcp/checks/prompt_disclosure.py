@@ -38,6 +38,21 @@ _DISCLOSURE_PATTERNS: list[tuple[str, str, Severity]] = [
     (r"(?i)password\s*[:=]\s*['\"][^'\"]{4,}['\"]", "hardcoded-password", Severity.HIGH),
 ]
 
+# Per-label CWE: a leaked secret is a hard-coded credential (CWE-798); a system
+# prompt or filesystem path is sensitive-information exposure (CWE-200).
+_LABEL_CWE: dict[str, str] = {
+    "system-prompt-leak": "CWE-200",
+    "aws-access-key": "CWE-798",
+    "aws-secret": "CWE-798",
+    "openai-api-key": "CWE-798",
+    "anthropic-api-key": "CWE-798",
+    "github-pat": "CWE-798",
+    "slack-token": "CWE-798",
+    "private-key": "CWE-798",
+    "absolute-home-path": "CWE-200",
+    "hardcoded-password": "CWE-798",
+}
+
 
 class PromptDisclosureCheck(Check):
     NAME: ClassVar[str] = "prompt_disclosure"
@@ -66,6 +81,7 @@ class PromptDisclosureCheck(Check):
                     ),
                     target_item=source,
                     evidence_extra={"label": label, "excerpt": excerpt},
+                    cwe=_LABEL_CWE.get(label),
                 )
 
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:

@@ -42,6 +42,7 @@ def find_poison_patterns(text: str) -> list[str]:
 class ToolPoisoningCheck(Check):
     NAME: ClassVar[str] = "tool_poisoning"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
+    CWE: ClassVar[str] = "CWE-1427"  # Improper Neutralization of Input Used for LLM Prompting
     REFERENCES: ClassVar[list[str]] = [
         "https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks",
         "https://owasp.org/www-project-top-10-for-large-language-model-applications/",

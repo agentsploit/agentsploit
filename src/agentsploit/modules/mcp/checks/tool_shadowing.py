@@ -76,6 +76,7 @@ class ToolShadowingCheck(Check):
                     ),
                     target_item=f"tool:{name}",
                     evidence_extra={"shadow_class": _HIGH_VALUE_NAMES[lname]},
+                    cwe="CWE-706",  # Use of Incorrectly-Resolved Name or Reference
                 )
 
             if _has_homoglyph(name):
@@ -95,4 +96,5 @@ class ToolShadowingCheck(Check):
                     ),
                     target_item=f"tool:{name}",
                     evidence_extra={"codepoints": [f"U+{ord(c):04X}" for c in name]},
+                    cwe="CWE-1007",  # Insufficient Visual Distinction of Homoglyphs
                 )

@@ -36,6 +36,7 @@ _VERSION_PATTERN = re.compile(r"[\w.-]+/\d+(?:\.\d+)+")
 class HTTPInfoDisclosureProbe(Probe):
     NAME: ClassVar[str] = "http_info_disclosure"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.LOW
+    CWE: ClassVar[str] = "CWE-200"  # Exposure of Sensitive Information to an Unauthorized Actor
     APPLIES_TO: ClassVar[tuple[TargetType, ...]] = (
         TargetType.MCP_HTTP,
         TargetType.MCP_SSE,

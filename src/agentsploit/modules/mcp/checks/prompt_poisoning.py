@@ -42,6 +42,7 @@ class PromptPoisoningCheck(Check):
 
     NAME: ClassVar[str] = "prompt_poisoning"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
+    CWE: ClassVar[str] = "CWE-1427"  # Improper Neutralization of Input Used for LLM Prompting
     REFERENCES: ClassVar[list[str]] = [
         "https://modelcontextprotocol.io/specification/2025-06-18/server/prompts",
         "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
