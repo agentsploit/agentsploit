@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-14
+
+Deeper MCP detection: two new checks, CWE identifiers and SARIF conformance on the
+native checks, and a round of evasion and scan-robustness hardening.
+
+### Added
+
+- **`annotation_mismatch` check**: flags a tool whose `readOnlyHint: true` contradicts
+  a write, execute, or egress capability visible in its name, arguments, or
+  description, and `destructiveHint: false` on a tool whose name denotes destruction.
+  A declared-surface heuristic: it compares the annotation against the tool's own
+  metadata and does not execute the tool or analyze server source. It only activates
+  when a hint is explicitly set, so a tool with no annotations is never flagged by it.
+- **`lethal_trifecta` check**: flags a single server whose tool surface combines all
+  three legs of the lethal trifecta — reading private data, ingesting untrusted
+  content, and sending data externally — the combination a prompt injection needs to
+  read private data and exfiltrate it over one connection. Fires once per server, only
+  when all three legs are present, and is framed as a sufficient-surface heuristic, not
+  a proven exploit.
+- **CWE identifiers on the native checks**: findings now carry a CWE id where a clean
+  mapping exists (e.g. CWE-1427 for prompt injection, CWE-942 for permissive CORS,
+  CWE-319 for cleartext transport), surfaced in the finding description, tags, and
+  SARIF rule metadata. Checks without a clean mapping carry none rather than an
+  approximate one. New `core/cwe.py` helper.
+
+### Changed
+
+- **SARIF conformance**: results now include `locations` with a logical location per
+  finding and rule-level `properties.tags`, and never emit an empty `helpUri`.
+- **`tool_poisoning` coverage**: scans parameter descriptions and titles in the input
+  schema and the tool's annotation title, not just the top-level tool description, so
+  injection text moved off the main description is still caught.
+- **`prompt_disclosure` coverage**: scans rendered prompt message bodies, not only
+  prompt descriptions.
+- **`tool_shadowing` normalization**: tool names are normalized (surrounding
+  whitespace, zero-width and formatting characters, NFKC) before matching the
+  high-value set, and a new finding flags names carrying invisible or
+  bidirectional-control characters.
+- **`http_cors` probe**: also sends a real GET request, not only the preflight, since
+  many servers attach CORS headers only to the actual response; origin reflection is
+  now graded by whether credentials are allowed.
+- **`http_tls_required` probe**: loopback is classified with `ipaddress`, so the whole
+  `127.0.0.0/8` range is exempt and `0.0.0.0` is no longer treated as loopback.
+- **Scanner isolation**: a check that raises on an adversarial surface is recorded as
+  an informational finding and the scan continues, instead of aborting the whole scan.
+
+### Fixed
+
+- **`unsafe_tool_args` combinator/`$ref` evasion**: a dangerous argument hidden inside
+  `anyOf`/`oneOf`/`allOf` or behind a local `$ref` is now resolved and flagged, via a
+  shared schema walker that is depth-capped so a pathological schema cannot exhaust the
+  stack and suppress the scan.
+
 ## [1.8.0] - 2026-12-12
 
 Shift-left self-scan, a CI-gated detection-accuracy benchmark, and precision/evasion fixes to the MCP checks.
