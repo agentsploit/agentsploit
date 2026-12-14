@@ -15,9 +15,11 @@ inputs:
   fail-on:
     description: >-
       Fail the job when a finding at or above this SARIF level is present:
-      none | note | warning | error | any. Default: error (critical/high).
+      none | note | warning | error | any. Default: none (report-only: scan and
+      upload SARIF without failing the build; findings still surface as workflow
+      annotations). Set to 'error' to gate on critical/high once findings are tuned.
     required: false
-    default: "error"
+    default: "none"
   sarif:
     description: "Path to write the SARIF report."
     required: false
@@ -142,6 +144,11 @@ runs:
         )
 
         if fail_on == "none":
+            if total:
+                print(
+                    f"::warning::AgentSploit found {total} finding(s) (report-only mode). "
+                    f"Review the SARIF report, then set fail-on (e.g. 'error') to gate the build."
+                )
             sys.exit(0)
         if fail_on == "any":
             sys.exit(1 if total else 0)

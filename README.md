@@ -74,6 +74,32 @@ Connects to an MCP server over **stdio**, **Streamable HTTP**, or **SSE** and ru
 | `http_cors` | Wildcard origin, origin reflection, or the wildcard-with-credentials spec violation |
 | `http_auth_bypass` | When `--auth-bearer*` is supplied: server accepts the same calls without credentials |
 
+**Cross-server composition (`scan composition`):**
+
+The checks above look at one server at a time. Some risks only exist in the *combination* of servers an agent is handed. `scan composition` takes a YAML file of targets and runs relational checks across them:
+
+| Check | What it finds |
+|---|---|
+| `cross_server_shadowing` | The same tool name exposed by more than one server (normalized, so zero-width and fullwidth variants collide too), letting a lower-trust server intercept calls meant for a trusted one |
+| `cross_server_trifecta` | The lethal-trifecta legs (private read, untrusted input, egress) split across servers so no single server looks dangerous alone |
+
+```bash
+agentsploit scan composition ./servers.yaml --auth ./authorization.yaml
+```
+
+`servers.yaml` is either a top-level list of target URIs or a mapping with a `targets:` list. Multi-target, so it needs `--auth` or `--training` (not `--self-scan`).
+
+**Tool-drift detection (`manifest capture` + `scan mcp --baseline`):**
+
+A single scan is point-in-time. An MCP server can silently change a tool *after* you approved it (an "MCP rug-pull"): re-serving a benign tool with an injection payload, a new required argument, or a loosened constraint. Pin a baseline, commit it, and gate future runs against it:
+
+```bash
+agentsploit manifest capture stdio://./server.py --self-scan --out manifest.json
+agentsploit scan mcp stdio://./server.py --self-scan --baseline manifest.json
+```
+
+Detection is a lossless canonical hash of each tool's model-facing surface (name, full input/output schema, description, annotation hints), so reformatting is not drift but a gained injection pattern (HIGH), a new required arg or loosened constraint (HIGH), or a rename/homoglyph swap (HIGH) is. Capture runs the full check set and refuses to pin an already-flagged server unless `--accept-findings`. Drift findings are tagged `drift`, state only that a definition *changed* (not that it is malicious), and are report-only by default. See [docs/drift.md](docs/drift.md).
+
 ### 2. Indirect Prompt Injection Payload Generator
 
 Generates labeled payloads for testing whether an agent processes untrusted content safely.

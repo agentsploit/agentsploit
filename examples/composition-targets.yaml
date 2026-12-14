@@ -1,0 +1,16 @@
+# Example targets file for `agentsploit scan composition`.
+#
+#   agentsploit scan composition ./examples/composition-targets.yaml --auth ./authorization.yaml
+#
+# Either a top-level list of URIs, or this mapping form with a `targets:` list.
+# Each URI is the same shape `scan mcp` accepts (stdio://, http(s)://, mcp+http://).
+#
+# The three servers below illustrate a cross-server lethal trifecta: no single
+# one is dangerous alone, but together an agent that loads all three can read
+# private data (files), ingest untrusted content (web), and send it out (mail).
+# If two of them also exposed a tool of the same name, that would additionally
+# trip cross_server_shadowing.
+targets:
+  - stdio://./servers/files.py            # private read: read_file, list_dir
+  - mcp+http://localhost:8071/mcp         # untrusted input: fetch_url, search_web
+  - https://mcp.mail.internal.example/mcp # egress: send_email, post_webhook

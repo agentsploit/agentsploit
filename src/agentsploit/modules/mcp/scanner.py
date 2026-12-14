@@ -37,9 +37,14 @@ class MCPScanner(Module):
         self,
         check_filter: list[str] | None = None,
         credentials: Credentials | None = None,
+        baseline_path: str | None = None,
     ) -> None:
         self.check_filter = set(check_filter) if check_filter else None
         self.credentials = credentials or Credentials()
+        # When set, after the normal checks the scanner diffs the live inventory
+        # against this pinned baseline manifest and yields drift findings into the
+        # same Session. Drift is a separate concern from ALL_CHECKS and never joins it.
+        self.baseline_path = baseline_path
 
     async def run(self, target: Target, session: Session) -> AsyncIterator[Finding]:
         from agentsploit.modules.mcp.client import MCPInventory
@@ -112,6 +117,11 @@ class MCPScanner(Module):
                 for result in results:
                     yield check.to_finding(result, target.uri)
 
+            # ----- Tool-drift vs a pinned baseline (opt-in via --baseline) -----
+            if self.baseline_path is not None:
+                for finding in self._drift_findings(inv, target.uri):
+                    yield finding
+
         # ----- Async HTTP probes (skipped for stdio) ---------------------------
         for probe_cls in ALL_PROBES:
             probe = probe_cls()
@@ -153,4 +163,61 @@ class MCPScanner(Module):
             ),
             evidence=Evidence(extra={"check": check_name, "error_type": type(error).__name__}),
             tags=["mcp", "check-error"],
+        )
+
+    def _drift_findings(self, inv: object, target_uri: str) -> list[Finding]:
+        """Diff the live inventory against the pinned baseline and build drift findings.
+
+        A load/parse failure or a degenerate enumeration is reported as a visible
+        'drift-error' finding (not treated as mass removal), so a transient outage
+        never fabricates a flood of false 'tool removed' drift.
+        """
+        from agentsploit.modules.drift import (
+            ManifestError,
+            build_manifest,
+            diff_manifests,
+            drift_findings,
+            enumeration_sane,
+            load_manifest,
+        )
+
+        assert self.baseline_path is not None
+        try:
+            baseline = load_manifest(self.baseline_path)
+        except ManifestError as e:
+            return [self._drift_error_finding(target_uri, str(e))]
+
+        warn = enumeration_sane(inv, baseline)  # type: ignore[arg-type]
+        if warn:
+            return [self._drift_error_finding(target_uri, warn)]
+
+        current = build_manifest(
+            inv,  # type: ignore[arg-type]
+            target_uri,
+            captured_at="",
+            auth_hash="",
+            engagement_id="",
+        )
+        diff = diff_manifests(baseline, current)
+        return list(drift_findings(diff, target_uri))
+
+    @staticmethod
+    def _drift_error_finding(target_uri: str, message: str) -> Finding:
+        """Visible, report-only finding that drift could not be evaluated. Tagged
+        'drift-error' so it is greppable in the report (drift is report-only in v1;
+        a dedicated non-zero exit for drift errors is deferred to the planned
+        drift gating work)."""
+        return Finding(
+            module="mcp/scanner",
+            check="tool_drift",
+            target=target_uri,
+            severity=Severity.MEDIUM,
+            title="Drift check skipped",
+            description=f"Tool-drift comparison was not performed: {message}.",
+            remediation=(
+                "Fix the baseline path or re-run once the server enumerates completely. "
+                "A partial enumeration is not treated as drift to avoid false removals."
+            ),
+            evidence=Evidence(extra={"reason": message}),
+            tags=["mcp", "tool_drift", "drift", "drift-error"],
         )
