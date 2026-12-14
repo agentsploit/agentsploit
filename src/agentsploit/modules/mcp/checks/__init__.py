@@ -1,5 +1,6 @@
 """Individual checks and probes executed by the MCP scanner."""
 
+from agentsploit.modules.mcp.checks.annotation_mismatch import AnnotationMismatchCheck
 from agentsploit.modules.mcp.checks.base import Check, CheckResult, Probe
 from agentsploit.modules.mcp.checks.http_auth_bypass import HTTPAuthBypassProbe
 from agentsploit.modules.mcp.checks.http_cors import HTTPCORSProbe
@@ -17,6 +18,7 @@ ALL_CHECKS: list[type[Check]] = [
     PromptDisclosureCheck,
     PromptPoisoningCheck,
     UnsafeToolArgsCheck,
+    AnnotationMismatchCheck,
 ]
 
 ALL_PROBES: list[type[Probe]] = [
@@ -29,6 +31,7 @@ ALL_PROBES: list[type[Probe]] = [
 __all__ = [
     "ALL_CHECKS",
     "ALL_PROBES",
+    "AnnotationMismatchCheck",
     "Check",
     "CheckResult",
     "HTTPAuthBypassProbe",
