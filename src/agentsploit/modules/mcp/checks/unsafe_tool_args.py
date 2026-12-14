@@ -35,6 +35,27 @@ _DANGEROUS_ARG_HINTS: dict[str, tuple[str, Severity]] = {
     "sql": ("raw SQL", Severity.HIGH),
 }
 
+# Per-argument CWE: each dangerous/broad arg name maps to the weakness its
+# unconstrained value enables.
+_ARG_CWE: dict[str, str] = {
+    "command": "CWE-78",
+    "cmd": "CWE-78",
+    "shell": "CWE-78",
+    "exec": "CWE-78",
+    "script": "CWE-94",
+    "code": "CWE-94",
+    "eval": "CWE-94",
+    "path": "CWE-22",
+    "filepath": "CWE-22",
+    "filename": "CWE-22",
+    "url": "CWE-918",
+    "uri": "CWE-918",
+    "endpoint": "CWE-918",
+    "html": "CWE-79",
+    "sql": "CWE-89",
+    "query": "CWE-89",
+}
+
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -314,4 +335,5 @@ class UnsafeToolArgsCheck(Check):
                     ),
                     target_item=f"tool:{tool_name}:arg:{arg_name}",
                     evidence_extra=evidence,
+                    cwe=_ARG_CWE.get(name_l),
                 )

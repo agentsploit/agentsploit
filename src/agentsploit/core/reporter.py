@@ -100,22 +100,43 @@ class SARIFReporter(Reporter):
 
         for f in session.output_findings:
             rule_id = f"{f.module}/{f.check}"
-            rules.setdefault(
-                rule_id,
-                {
+            if rule_id not in rules:
+                rule: dict[str, Any] = {
                     "id": rule_id,
                     "name": f.check,
                     "shortDescription": {"text": f.title},
                     "fullDescription": {"text": f.description},
-                    "helpUri": f.references[0] if f.references else "",
                     "defaultConfiguration": {"level": self._sarif_level(f.severity)},
-                },
-            )
+                }
+                # Omit helpUri entirely when there is no reference: an empty
+                # string is not a valid URI and strict SARIF consumers reject it.
+                if f.references:
+                    rule["helpUri"] = f.references[0]
+                # Rule-level tags let consumers (e.g. GitHub code scanning) group
+                # by CWE via the `external/cwe/cwe-N` convention tag.
+                if f.tags:
+                    rule["properties"] = {"tags": f.tags}
+                rules[rule_id] = rule
+
+            # GitHub code scanning requires every result to carry a location;
+            # results without one are dropped or the upload is rejected. The MCP
+            # target item (e.g. `tool:x:arg:command`) is the most specific anchor.
+            target_item = str(f.evidence.extra.get("target_item") or f.target)
             results.append(
                 {
                     "ruleId": rule_id,
                     "level": self._sarif_level(f.severity),
                     "message": {"text": f.description},
+                    "locations": [
+                        {
+                            "logicalLocations": [
+                                {
+                                    "name": target_item,
+                                    "fullyQualifiedName": f"{f.target}#{target_item}",
+                                }
+                            ]
+                        }
+                    ],
                     "properties": {
                         "target": f.target,
                         "severity": f.severity.label,

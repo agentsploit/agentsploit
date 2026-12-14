@@ -30,6 +30,9 @@ class CheckResult:
     remediation: str
     target_item: str
     evidence_extra: dict[str, object] | None = None
+    # Per-result CWE id (e.g. "CWE-78"). Overrides the check's class-level CWE
+    # when a single check emits results that map to different weaknesses.
+    cwe: str | None = None
 
 
 class _BaseCheck(ABC):
@@ -38,23 +41,44 @@ class _BaseCheck(ABC):
     NAME: ClassVar[str]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.MEDIUM
     REFERENCES: ClassVar[list[str]] = []
+    # Class-level CWE id attached to every finding from this check, unless the
+    # individual CheckResult carries its own `cwe`. None = no CWE (honest: we
+    # never force an approximate mapping onto a check that lacks a clean one).
+    CWE: ClassVar[str | None] = None
 
     def to_finding(self, result: CheckResult, target_uri: str) -> Finding:
+        from agentsploit.core.cwe import cwe_tags, cwe_url
         from agentsploit.core.finding import Evidence
 
         evidence = Evidence(extra=result.evidence_extra or {})
         evidence.extra["target_item"] = result.target_item
+
+        # Copy the class-level lists before mutating: appending to self.REFERENCES
+        # or the shared tag list would leak CWE data across findings.
+        references = list(self.REFERENCES)
+        tags = ["mcp", self.NAME]
+        description = result.description
+
+        cwe = result.cwe or self.CWE
+        if cwe:
+            url = cwe_url(cwe)
+            if url not in references:
+                references.append(url)
+            tags.extend(cwe_tags(cwe))
+            evidence.extra["cwe"] = cwe
+            description = f"{description} Maps to {cwe}."
+
         return Finding(
             module="mcp/scanner",
             check=self.NAME,
             target=target_uri,
             severity=result.severity,
             title=result.title,
-            description=result.description,
+            description=description,
             remediation=result.remediation,
-            references=self.REFERENCES,
+            references=references,
             evidence=evidence,
-            tags=["mcp", self.NAME],
+            tags=tags,
         )
 
 
