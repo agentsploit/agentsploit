@@ -62,6 +62,8 @@ Connects to an MCP server over **stdio**, **Streamable HTTP**, or **SSE** and ru
 | `prompt_disclosure` | Tools whose descriptions leak internal system prompts, secrets, or paths |
 | `prompt_poisoning` | MCP prompt templates containing instructions aimed at hijacking the host agent |
 | `unsafe_tool_args` | Tool schemas that accept dangerous unconstrained arguments (paths, URLs, shell commands) |
+| `annotation_mismatch` | Tools whose `readOnlyHint`/`destructiveHint` contradicts a write, execute, or egress capability in the tool's own name, arguments, or description |
+| `lethal_trifecta` | A server whose tools together can read private data, ingest untrusted content, and send data externally — the surface a prompt injection needs to exfiltrate |
 
 **HTTP probes (HTTP/SSE only):**
 
