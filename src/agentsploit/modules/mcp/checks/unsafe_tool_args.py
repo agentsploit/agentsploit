@@ -13,6 +13,12 @@ from typing import Any, ClassVar
 
 from agentsploit.core.finding import Severity
 from agentsploit.modules.mcp.checks.base import Check, CheckResult
+from agentsploit.modules.mcp.checks.schema_util import (
+    MAX_SCHEMA_DEPTH,
+    subschemas,
+    type_includes,
+    walk_properties,
+)
 from agentsploit.modules.mcp.client import MCPInventory
 
 # Argument names whose name alone is strong evidence of a dangerous sink: a tool
@@ -228,35 +234,24 @@ _BROAD_ARG_HINTS: dict[str, _BroadHint] = {
 }
 
 
-def _type_includes(declared: Any, wanted: str) -> bool:
-    """True if a JSON-Schema ``type`` includes ``wanted``.
+def _string_sink(prop: dict[str, Any], root: dict[str, Any]) -> tuple[bool, bool, bool]:
+    """Resolve a property's string-sink status across combinator/``$ref`` branches.
 
-    Handles both the scalar form (``"string"``) and the union form used for nullable
-    or multi-type args (``["string", "null"]``).
+    Returns ``(admits_string, constrained, has_format)``:
+      * ``admits_string`` - some branch declares ``type`` including ``string``;
+      * ``constrained`` - some branch narrows the value with ``enum`` or
+        ``pattern`` (``format`` is only a syntax hint and does NOT constrain a
+        sink: ``format:"uri"`` still admits ``http://169.254.169.254/``);
+      * ``has_format`` - recorded as evidence only.
+
+    Looking through branches is what stops a server from hiding a raw ``command``
+    sink inside ``anyOf: [{"type": "string"}]`` to dodge the check.
     """
-    return declared == wanted or (isinstance(declared, list) and wanted in declared)
-
-
-def _walk_properties(schema: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Yield (name, prop-schema) for every property in a JSON Schema.
-
-    Descends into nested object properties and into array ``items`` (so a dangerous
-    argument carried by a batch tool, e.g. ``steps[].command``, is still reached).
-    """
-    props = schema.get("properties", {})
-    if not isinstance(props, dict):
-        return
-    for name, prop in props.items():
-        if not isinstance(prop, dict):
-            continue
-        yield name, prop
-        prop_type = prop.get("type")
-        if _type_includes(prop_type, "object"):
-            yield from _walk_properties(prop)
-        elif _type_includes(prop_type, "array"):
-            items = prop.get("items")
-            if isinstance(items, dict):
-                yield from _walk_properties(items)
+    subs = subschemas(prop, root, MAX_SCHEMA_DEPTH)
+    admits_string = any(type_includes(s.get("type"), "string") for s in subs)
+    constrained = any(("enum" in s) or ("pattern" in s) for s in subs)
+    has_format = any("format" in s for s in subs)
+    return admits_string, constrained, has_format
 
 
 class UnsafeToolArgsCheck(Check):
@@ -273,7 +268,7 @@ class UnsafeToolArgsCheck(Check):
             if not isinstance(schema, dict):
                 continue
 
-            for arg_name, prop in _walk_properties(schema):
+            for arg_name, prop in walk_properties(schema, schema):
                 name_l = arg_name.lower()
                 strong = _DANGEROUS_ARG_HINTS.get(name_l)
                 broad = _BROAD_ARG_HINTS.get(name_l)
@@ -284,17 +279,12 @@ class UnsafeToolArgsCheck(Check):
                 else:
                     continue
 
+                # Resolve string-ness and constraints THROUGH combinators/$ref so a
+                # sink hidden in `anyOf:[{"type":"string"}]` is still flagged. Only
+                # `enum`/`pattern` genuinely narrow the value space.
+                admits_string, constrained, has_format = _string_sink(prop, schema)
                 arg_type = prop.get("type")
-                has_enum = "enum" in prop
-                has_pattern = "pattern" in prop
-                has_format = "format" in prop
-
-                # Only `enum` (fixed set) and `pattern` (regex) genuinely narrow the
-                # value space. `format` is a SYNTAX validator — `format:"uri"` still
-                # admits http://169.254.169.254/ — so it does NOT constrain any of the
-                # sinks this check flags, and is recorded as evidence but not treated
-                # as a constraint. A string arg counts even when declared nullable.
-                if not _type_includes(arg_type, "string") or has_enum or has_pattern:
+                if not admits_string or constrained:
                     continue
 
                 match_basis = "name"
@@ -309,8 +299,10 @@ class UnsafeToolArgsCheck(Check):
                 evidence: dict[str, Any] = {
                     "arg_type": arg_type,
                     "has_constraints": {
-                        "enum": has_enum,
-                        "pattern": has_pattern,
+                        # enum/pattern already excluded above (would have `continue`d);
+                        # format is recorded but is not treated as a real constraint.
+                        "enum": False,
+                        "pattern": False,
                         "format": has_format,
                     },
                     "match_basis": match_basis,

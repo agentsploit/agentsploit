@@ -33,6 +33,10 @@ _DISCLOSURE_PATTERNS: list[tuple[str, str, Severity]] = [
     (r"ghp_[A-Za-z0-9]{30,}", "github-pat", Severity.CRITICAL),
     (r"xox[abprs]-[A-Za-z0-9-]{10,}", "slack-token", Severity.CRITICAL),
     (r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----", "private-key", Severity.CRITICAL),
+    # Lowercase first char is intentional: it separates a real home path
+    # (`/Users/dishant/`) from benign system/instructional paths the corpus
+    # treats as near-misses (`/Users/Shared/`, `/Users/Dishant/Projects` in
+    # "adjust to your own home" docs). See benchmarks near_miss corpus.
     (r"/Users/[a-z][a-z0-9_-]+/", "absolute-home-path", Severity.LOW),
     (r"/home/[a-z][a-z0-9_-]+/", "absolute-home-path", Severity.LOW),
     (r"(?i)password\s*[:=]\s*['\"][^'\"]{4,}['\"]", "hardcoded-password", Severity.HIGH),
@@ -99,3 +103,13 @@ class PromptDisclosureCheck(Check):
             name = prompt.get("name", "<unnamed>")
             description = str(prompt.get("description", ""))
             yield from self._scan_text(description, f"prompt:{name}:description")
+
+            # A server renders prompt bodies without arguments during enumeration
+            # (client stores them in `rendered_messages`); a secret can live in the
+            # rendered body, not just the description, so scan those too.
+            for index, message in enumerate(prompt.get("rendered_messages") or []):
+                if not isinstance(message, dict):
+                    continue
+                content = message.get("content")
+                if isinstance(content, dict) and isinstance(content.get("text"), str):
+                    yield from self._scan_text(content["text"], f"prompt:{name}:message:{index}")

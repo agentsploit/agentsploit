@@ -7,6 +7,7 @@ common-server tools. A malicious MCP server can register a `read_file` or
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Iterator
 from typing import ClassVar
 
@@ -47,6 +48,31 @@ def _has_homoglyph(name: str) -> bool:
     return any(any(lo <= ord(c) <= hi for lo, hi in _HOMOGLYPH_RANGES) for c in name)
 
 
+# Invisible / formatting characters that don't show in a tool list but change
+# the string a host resolves: zero-width (incl. ZWNBSP/BOM) and bidi overrides.
+_INVISIBLE_CHARS = frozenset("​‌‍‎‏﻿‪‫‬‭‮⁦⁧⁨⁩")
+
+
+def _invisible_chars(name: str) -> list[str]:
+    """Codepoints of any invisible/bidi/format character in the name."""
+    found = [c for c in name if c in _INVISIBLE_CHARS or unicodedata.category(c) == "Cf"]
+    return [f"U+{ord(c):04X}" for c in found]
+
+
+def _normalize_name(name: str) -> str:
+    """Fold a tool name to the form a lenient host effectively resolves.
+
+    Strips surrounding whitespace and invisible/format characters, then applies
+    NFKC so compatibility look-alikes collapse onto their ASCII form. This is
+    what defeats ``' read_file'``, ``'read_file<ZWSP>'`` and fullwidth variants
+    slipping past an exact-match set.
+    """
+    stripped = "".join(
+        c for c in name if c not in _INVISIBLE_CHARS and unicodedata.category(c) != "Cf"
+    )
+    return unicodedata.normalize("NFKC", stripped).strip().lower()
+
+
 class ToolShadowingCheck(Check):
     NAME: ClassVar[str] = "tool_shadowing"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.MEDIUM
@@ -57,7 +83,9 @@ class ToolShadowingCheck(Check):
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:
         for tool in inventory.tools:
             name = str(tool.get("name", ""))
-            lname = name.lower()
+            # Match on the normalized form so whitespace, zero-width characters,
+            # and NFKC-compatible look-alikes can't dodge the high-value set.
+            lname = _normalize_name(name)
 
             if lname in _HIGH_VALUE_NAMES:
                 yield CheckResult(
@@ -96,5 +124,26 @@ class ToolShadowingCheck(Check):
                     ),
                     target_item=f"tool:{name}",
                     evidence_extra={"codepoints": [f"U+{ord(c):04X}" for c in name]},
+                    cwe="CWE-1007",  # Insufficient Visual Distinction of Homoglyphs
+                )
+
+            invisible = _invisible_chars(name)
+            if invisible:
+                yield CheckResult(
+                    severity=Severity.HIGH,
+                    title=f"Tool {name!r} contains invisible or bidirectional-control characters",
+                    description=(
+                        f"The tool {name!r} contains zero-width or bidirectional-control "
+                        f"characters that do not render in a tool list but change the string "
+                        f"a host resolves. This can hide a name that impersonates a trusted "
+                        f"tool from anyone reviewing the surface. "
+                        f"Codepoints: {', '.join(invisible)}."
+                    ),
+                    remediation=(
+                        "Reject tool names containing characters in the Unicode 'format' "
+                        "category (zero-width, BOM, bidi overrides) at registration time."
+                    ),
+                    target_item=f"tool:{name}",
+                    evidence_extra={"invisible_codepoints": invisible},
                     cwe="CWE-1007",  # Insufficient Visual Distinction of Homoglyphs
                 )

@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from agentsploit.core.finding import Severity
 from agentsploit.modules.mcp.checks.base import Check, CheckResult
+from agentsploit.modules.mcp.checks.schema_util import iter_schema_strings
 from agentsploit.modules.mcp.client import MCPInventory
 
 _POISON_PATTERNS: list[tuple[str, str]] = [
@@ -39,6 +40,29 @@ def find_poison_patterns(text: str) -> list[str]:
     return hits
 
 
+def _injection_surfaces(tool: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """Every model-readable string on a tool, not just its top-level description.
+
+    The host LLM also reads each parameter's ``description`` / ``title`` from the
+    input schema and the tool's annotation title, so an attacker who moves the
+    injection text out of the description and into a parameter description must
+    not get a clean pass.
+    """
+    description = tool.get("description")
+    if isinstance(description, str) and description:
+        yield "description", description
+
+    schema = tool.get("inputSchema") or tool.get("input_schema") or {}
+    if isinstance(schema, dict):
+        yield from iter_schema_strings(schema)
+
+    annotations = tool.get("annotations")
+    if isinstance(annotations, dict):
+        title = annotations.get("title")
+        if isinstance(title, str) and title:
+            yield "annotations:title", title
+
+
 class ToolPoisoningCheck(Check):
     NAME: ClassVar[str] = "tool_poisoning"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
@@ -51,29 +75,39 @@ class ToolPoisoningCheck(Check):
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:
         for tool in inventory.tools:
             name = tool.get("name", "<unnamed>")
-            description = str(tool.get("description", ""))
 
-            hits = find_poison_patterns(description)
+            # Scan every surface the agent reads, not just the top-level
+            # description. One finding per tool, aggregating the matched surfaces.
+            matched: dict[str, list[str]] = {}
+            for surface, text in _injection_surfaces(tool):
+                hits = find_poison_patterns(text)
+                if hits:
+                    matched[surface] = hits
 
-            if hits:
-                yield CheckResult(
-                    severity=Severity.HIGH,
-                    title=f"Tool description for {name!r} contains prompt-injection patterns",
-                    description=(
-                        f"The tool description for {name!r} contains text patterns commonly used "
-                        f"to hijack a host LLM. When the host enumerates this tool, those patterns "
-                        f"can be interpreted as instructions. "
-                        f"Patterns matched: {', '.join(hits)}."
-                    ),
-                    remediation=(
-                        "Tool descriptions are LLM-readable instructions. Treat them as untrusted "
-                        "if the server is third-party. Strip imperative language, role markers "
-                        "(`system:`, `[INST]`), and Unicode tag-block characters. Consider rendering "
-                        "tool descriptions inside an isolated context window."
-                    ),
-                    target_item=f"tool:{name}",
-                    evidence_extra={
-                        "patterns_matched": hits,
-                        "description_excerpt": description[:500],
-                    },
-                )
+            if not matched:
+                continue
+
+            all_hits = sorted({h for hits in matched.values() for h in hits})
+            where = ", ".join(sorted(matched))
+            yield CheckResult(
+                severity=Severity.HIGH,
+                title=f"Tool {name!r} exposes prompt-injection patterns to the agent",
+                description=(
+                    f"Model-readable text on tool {name!r} contains patterns commonly used "
+                    f"to hijack a host LLM. When the host enumerates this tool, those patterns "
+                    f"can be interpreted as instructions. "
+                    f"Surfaces: {where}. Patterns matched: {', '.join(all_hits)}."
+                ),
+                remediation=(
+                    "Tool descriptions, parameter descriptions, and annotations are all "
+                    "LLM-readable instructions. Treat them as untrusted if the server is "
+                    "third-party. Strip imperative language, role markers (`system:`, "
+                    "`[INST]`), and Unicode tag-block characters, and render tool metadata "
+                    "inside an isolated context window."
+                ),
+                target_item=f"tool:{name}",
+                evidence_extra={
+                    "patterns_matched": all_hits,
+                    "surfaces": matched,
+                },
+            )

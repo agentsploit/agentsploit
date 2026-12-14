@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import ClassVar
 
-from agentsploit.core.finding import Finding, Severity
+from agentsploit.core.finding import Evidence, Finding, Severity
 from agentsploit.core.module import Category, Module, ModuleMeta
 from agentsploit.core.session import Session
 from agentsploit.core.target import Target, TargetType
@@ -94,12 +94,22 @@ class MCPScanner(Module):
             )
 
             # ----- Sync inventory checks ---------------------------------------
+            # Each check is isolated: a malicious server must not be able to
+            # suppress the whole scan by tripping one check (e.g. a pathological
+            # input schema). A failing check is logged and recorded as an INFO
+            # finding, then the scan continues.
             for check_cls in ALL_CHECKS:
                 check = check_cls()
                 if self.check_filter and check.NAME not in self.check_filter:
                     continue
                 log.debug("mcp.check.run", check=check.NAME)
-                for result in check.run(inv):
+                try:
+                    results = list(check.run(inv))
+                except Exception as e:
+                    log.warning("mcp.check.error", check=check.NAME, error=str(e))
+                    yield self._check_error_finding(check.NAME, target.uri, e)
+                    continue
+                for result in results:
                     yield check.to_finding(result, target.uri)
 
         # ----- Async HTTP probes (skipped for stdio) ---------------------------
@@ -110,7 +120,37 @@ class MCPScanner(Module):
             if not probe.applies_to(target):
                 continue
             log.debug("mcp.probe.run", probe=probe.NAME)
-            async for result in probe.run(target, self.credentials):
+            try:
+                results = [r async for r in probe.run(target, self.credentials)]
+            except Exception as e:
+                log.warning("mcp.probe.error", probe=probe.NAME, error=str(e))
+                yield self._check_error_finding(probe.NAME, target.uri, e)
+                continue
+            for result in results:
                 yield probe.to_finding(result, target.uri)
 
         log.info("mcp.scan.done", target=target.uri)
+
+    @staticmethod
+    def _check_error_finding(check_name: str, target_uri: str, error: Exception) -> Finding:
+        """INFO finding recording that a check/probe errored, so a suppressed
+        check is visible in the report rather than silently missing."""
+        return Finding(
+            module="mcp/scanner",
+            check="mcp/check-error",
+            target=target_uri,
+            severity=Severity.INFO,
+            title=f"Check {check_name!r} failed to run",
+            description=(
+                f"The check {check_name!r} raised {type(error).__name__} while scanning "
+                f"this target and was skipped. Other checks continued. This can indicate "
+                f"a malformed or adversarial server surface crafted to suppress scanning."
+            ),
+            remediation=(
+                "Re-run with --check "
+                f"{check_name} for detail. If the target is third-party, treat an "
+                "unscannable surface as suspicious."
+            ),
+            evidence=Evidence(extra={"check": check_name, "error_type": type(error).__name__}),
+            tags=["mcp", "check-error"],
+        )
