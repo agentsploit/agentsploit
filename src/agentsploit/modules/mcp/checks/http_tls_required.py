@@ -9,6 +9,7 @@ data).
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import AsyncIterator
 from typing import ClassVar
 from urllib.parse import urlparse
@@ -19,7 +20,19 @@ from agentsploit.modules.mcp.auth import Credentials
 from agentsploit.modules.mcp.checks.base import CheckResult, Probe
 from agentsploit.modules.mcp.client import http_url_from_target
 
-_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}  # noqa: S104  # noqa: S104 (loopback list, not a bind)
+
+def _is_loopback(host: str) -> bool:
+    """True for localhost and the whole loopback range (127.0.0.0/8, ::1).
+
+    Uses ``ipaddress`` so 127.0.0.2 is correctly exempt and 0.0.0.0 (not a safe
+    connect target) is NOT treated as loopback.
+    """
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class HTTPTLSRequiredProbe(Probe):
@@ -40,7 +53,7 @@ class HTTPTLSRequiredProbe(Probe):
 
         if parsed.scheme == "https":
             return
-        if parsed.hostname and parsed.hostname.lower() in _LOOPBACK_HOSTS:
+        if parsed.hostname and _is_loopback(parsed.hostname):
             return
 
         yield CheckResult(

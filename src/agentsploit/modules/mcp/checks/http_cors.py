@@ -41,27 +41,42 @@ class HTTPCORSProbe(Probe):
 
     async def run(self, target: Target, credentials: Credentials) -> AsyncIterator[CheckResult]:
         url = http_url_from_target(target)
-        probe_headers = {
+        preflight_headers = {
             **credentials.merged_headers(),
             "Origin": _PROBE_ORIGIN,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type, authorization",
         }
+        simple_headers = {**credentials.merged_headers(), "Origin": _PROBE_ORIGIN}
 
+        # Probe BOTH the preflight (OPTIONS) and an actual request (GET). Many
+        # servers attach CORS headers only to the real response and return
+        # nothing for an unhandled OPTIONS, so a preflight-only probe reports a
+        # reflecting server as clean.
+        allow_origin: str | None = None
+        allow_credentials = False
         try:
             async with httpx.AsyncClient(
                 verify=credentials.verify_tls,
                 timeout=credentials.timeout_seconds,
                 follow_redirects=False,
             ) as client:
-                resp = await client.options(url, headers=probe_headers)
+                for method, headers in (("OPTIONS", preflight_headers), ("GET", simple_headers)):
+                    try:
+                        resp = await client.request(method, url, headers=headers)
+                    except httpx.HTTPError:
+                        continue
+                    origin = resp.headers.get("access-control-allow-origin")
+                    creds = (
+                        resp.headers.get("access-control-allow-credentials", "").lower() == "true"
+                    )
+                    # Keep the strongest signal across both responses: a reflected
+                    # or wildcard origin anywhere, and credentials if ever allowed.
+                    if origin and (allow_origin is None or allow_origin == "*"):
+                        allow_origin = origin
+                    allow_credentials = allow_credentials or creds
         except httpx.HTTPError:
             return
-
-        allow_origin = resp.headers.get("access-control-allow-origin")
-        allow_credentials = (
-            resp.headers.get("access-control-allow-credentials", "").lower() == "true"
-        )
 
         if not allow_origin:
             return
@@ -88,15 +103,26 @@ class HTTPCORSProbe(Probe):
             return
 
         if allow_origin == _PROBE_ORIGIN:
+            if allow_credentials:
+                description = (
+                    f"The server reflected the attacker-controlled origin {_PROBE_ORIGIN!r} "
+                    f"back as `Access-Control-Allow-Origin` AND allows credentials. This is "
+                    f"equivalent to disabling same-origin policy for authenticated callers: "
+                    f"a malicious page can drive this MCP endpoint in a victim's session."
+                )
+            else:
+                description = (
+                    f"The server reflected the attacker-controlled origin {_PROBE_ORIGIN!r} "
+                    f"back as `Access-Control-Allow-Origin`. No credentials are allowed, so a "
+                    f"browser will not attach the user's session, but any future change that "
+                    f"adds credentials makes this immediately exploitable."
+                )
             yield CheckResult(
-                severity=Severity.HIGH,
+                # Reflection WITH credentials is the dangerous case; reflection
+                # without is real but materially lower impact.
+                severity=Severity.HIGH if allow_credentials else Severity.MEDIUM,
                 title="CORS reflects arbitrary origin",
-                description=(
-                    f"The server reflected the attacker-controlled origin "
-                    f"{_PROBE_ORIGIN!r} back as `Access-Control-Allow-Origin`. "
-                    f"Combined with credentials, this is equivalent to disabling "
-                    f"same-origin policy for authenticated callers."
-                ),
+                description=description,
                 remediation=(
                     "Validate the Origin header against a static allowlist before "
                     "echoing it back. Never reflect arbitrary origins."
