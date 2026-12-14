@@ -64,3 +64,29 @@ jobs:
         with:
           files: ./coverage.xml
           fail_ci_if_error: false
+
+  # Compatibility guard. The `test` job above runs against the uv.lock pin (mcp
+  # 1.x). A fresh unpinned `pip install mcp` now resolves to mcp 2.x, where
+  # FastMCP was renamed to MCPServer and the streamable-HTTP client yields a
+  # 2-tuple instead of a 3-tuple. This job overrides the lock with mcp>=2 and
+  # re-runs the suite so 1.x/2.x support stays guarded going forward.
+  test-mcp2:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv venv --python 3.12
+      - run: uv sync --all-extras
+      # Override the locked mcp 1.x with the latest 2.x. --no-sync on the runs
+      # below stops `uv run` from reverting the venv back to the lockfile.
+      - name: Install mcp 2.x over the lock
+        run: uv pip install 'mcp>=2'
+      - name: Show resolved mcp version
+        run: uv run --no-sync python -c "import importlib.metadata as m; print('mcp', m.version('mcp'))"
+      - name: Run test suite against mcp 2.x
+        run: uv run --no-sync pytest

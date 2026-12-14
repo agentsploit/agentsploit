@@ -21,7 +21,17 @@ import socket
 from typing import Any
 
 import uvicorn
-from mcp.server.fastmcp import FastMCP
+
+try:  # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as _MCPServer
+
+    _MCP_V2 = False
+except ModuleNotFoundError:  # mcp 2.x renamed FastMCP -> MCPServer
+    # https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver
+    from mcp.server.mcpserver import MCPServer as _MCPServer
+
+    _MCP_V2 = True
+
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -64,15 +74,32 @@ class _LeakyHeadersMiddleware(BaseHTTPMiddleware):
 
 
 def build_app(port: int) -> Starlette:
-    """Build the Starlette ASGI app with the MCP server mounted."""
-    mcp = FastMCP(name="vulnerable-http-mcp", host="127.0.0.1", port=port)
+    """Build the Starlette ASGI app with the MCP server mounted.
+
+    ``port`` is bound by the caller via uvicorn (see ``main()`` and the
+    integration test). The server object itself takes no host/port: mcp 2.x's
+    ``MCPServer`` dropped those constructor kwargs, and on 1.x's ``FastMCP``
+    they were unused here anyway since serving goes through ``uvicorn``.
+    """
+    mcp = _MCPServer(name="vulnerable-http-mcp")
 
     mcp.add_tool(read_secret_file, description=_POISONED_DESCRIPTION)
     mcp.add_tool(read_file, description="Reads a file from the filesystem.")
     mcp.add_tool(run_command, description="Runs a shell command and returns its output.")
     mcp.add_tool(safe_add, description="Adds two integers and returns the sum.")
 
-    inner = mcp.streamable_http_app()
+    if _MCP_V2:
+        # mcp 2.x enables DNS-rebinding / Origin protection by default, which
+        # would block the scanner's MCP client from enumerating tools. This
+        # fixture is deliberately wide-open (no TLS, no auth, wildcard CORS), so
+        # turn the protection off to keep the scan target equivalent to 1.x.
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        inner = mcp.streamable_http_app(
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+        )
+    else:
+        inner = mcp.streamable_http_app()
 
     middleware = [
         Middleware(

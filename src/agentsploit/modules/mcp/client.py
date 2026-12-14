@@ -115,11 +115,10 @@ async def _http_session(target: Target, credentials: Credentials) -> AsyncIterat
         verify=credentials.verify_tls,
     )
     try:
-        async with streamable_http_client(url=url, http_client=http_client) as (
-            read,
-            write,
-            _get_session_id,
-        ):
+        # mcp 1.x yields (read, write, get_session_id); 2.x yields (read, write).
+        # Index the first two so both tuple arities work.
+        async with streamable_http_client(url=url, http_client=http_client) as streams:
+            read, write = streams[0], streams[1]
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 yield session
