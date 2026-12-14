@@ -135,13 +135,15 @@ python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
 # Per-test wall-clock ceiling. The whole suite runs in well under a minute, so a
-# single test exceeding 120s is a hang, not slowness. Without this, a hung test
-# (observed intermittently on the macOS CI runners' uv-installed 3.11/3.13 during
-# stdio-subprocess integration tests) burns to the job's 17-minute cancel with no
-# indication of the culprit. pytest-timeout auto-selects its method per platform:
-# `signal` on Unix/macOS (interrupts the hung test, names it, lets the suite
-# continue) and `thread` on Windows.
+# single test exceeding 120s is a hang, not slowness. We force the `thread` method
+# on every platform. pytest-timeout's default `signal` method (auto-selected on
+# Unix/macOS) was observed NOT to interrupt a hung stdio-subprocess integration
+# test on the GitHub macOS runners' uv-installed 3.12/3.13: SIGALRM never broke the
+# block, so the job burned to its hard cancel (~15 min) with no named culprit. The
+# `thread` method fires a watchdog thread that dumps every thread's stack (naming
+# the hung test) and exits fast, and it was already the method used on Windows.
 timeout = 120
+timeout_method = "thread"
 addopts = [
     "-ra",
     "--strict-markers",
