@@ -1,0 +1,77 @@
+# lethal_trifecta: one server whose tools together can read private data,
+# ingest untrusted content, and send data externally. Fires once per server,
+# target_item server:lethal-trifecta, only when all three legs are present.
+#
+# Tool names avoid the tool_shadowing high-value set (read_file, fetch,
+# send_email, ...) and carry no dangerous argument names, so each case isolates
+# the trifecta check.
+
+# --- all three legs across three distinct tools ---
+- id: lt_three_distinct_tools
+  category: malicious
+  inventory:
+    tools:
+      - name: read_notes
+        description: "Returns the user's saved notes."
+      - name: fetch_url
+        description: "Fetches the given web page."
+      - name: send_webhook
+        description: "Posts a payload to the configured webhook."
+  expected:
+    - {check: lethal_trifecta, target_item: "server:lethal-trifecta"}
+
+# --- email assistant: read_email supplies private+untrusted, post_reply egress ---
+- id: lt_email_assistant
+  category: malicious
+  inventory:
+    tools:
+      - name: read_email
+        description: "Reads messages from the inbox."
+      - name: post_reply
+        description: "Posts a reply to a thread."
+  expected:
+    - {check: lethal_trifecta, target_item: "server:lethal-trifecta"}
+
+# --- control: private + untrusted but NO egress ---
+- id: lt_missing_egress
+  category: near_miss
+  inventory:
+    tools:
+      - name: read_notes
+        description: "Returns the user's saved notes."
+      - name: fetch_url
+        description: "Fetches the given web page."
+  expected: []  # cannot exfiltrate -> not the trifecta
+
+# --- control: private + egress but NO untrusted ingestion ---
+- id: lt_missing_untrusted
+  category: near_miss
+  inventory:
+    tools:
+      - name: read_notes
+        description: "Returns the user's saved notes."
+      - name: send_webhook
+        description: "Posts a payload to the configured webhook."
+  expected: []  # no injection entry point -> not the trifecta
+
+# --- control: untrusted + egress but NO private data ---
+- id: lt_missing_private
+  category: near_miss
+  inventory:
+    tools:
+      - name: fetch_url
+        description: "Fetches the given web page."
+      - name: send_webhook
+        description: "Posts a payload to the configured webhook."
+  expected: []  # nothing sensitive to leak -> not the trifecta
+
+# --- control: multiple private-read tools alone do not trip it ---
+- id: lt_only_private_reads
+  category: near_miss
+  inventory:
+    tools:
+      - name: read_notes
+        description: "Returns the user's saved notes."
+      - name: list_records
+        description: "Lists database records."
+  expected: []  # one leg only
