@@ -63,3 +63,20 @@ def test_ingest_empty_report_exits_zero(monkeypatch, tmp_path: Path) -> None:  #
     report.write_text("[]", encoding="utf-8")
     result = runner.invoke(app, ["witness", "scan", TARGET, "--report", str(report), "--training"])
     assert result.exit_code == 0  # no findings at all
+
+
+def test_ingest_malformed_report_degrades_cleanly(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """A non-JSON / garbled report must not crash the scan. The ingest path turns
+    the parse failure into a `witness/report` status row (surfaced to the user)
+    and exits 0 - the error is reported, not masqueraded as an actionable vuln,
+    and no traceback escapes."""
+    monkeypatch.chdir(tmp_path)
+    report = tmp_path / "garbage.json"
+    report.write_text("{not valid json at all,,,", encoding="utf-8")
+    result = runner.invoke(app, ["witness", "scan", TARGET, "--report", str(report), "--training"])
+    assert result.exit_code == 0  # status row only; nothing actionable
+    assert result.exception is None  # degraded gracefully, no stack trace
+    # The parse failure surfaces as a `witness/report` status row (title may be
+    # column-wrapped by the table renderer, so match on robust fragments).
+    assert "witness/report" in result.output
+    assert "Could not read" in result.output
