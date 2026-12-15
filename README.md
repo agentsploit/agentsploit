@@ -188,7 +188,7 @@ agentsploit verify all-paths --graph ./.../permission_graph.json \
   --parallel 3 --max-paths 20
 ```
 
-Deduplicates by `(source, sink)` pair, parallelises with rate-limit-aware concurrency, isolates per-path errors, and emits an aggregate `batch_summary` finding with the confirmation-rate percentage. See [docs/verifier.md](docs/verifier.md#batch-verification-verify-all-paths-v06).
+Deduplicates by `(source, sink)` pair, parallelises with bounded concurrency (a fixed `--parallel` cap, default 2), isolates per-path errors, and emits an aggregate `batch_summary` finding with the confirmation-rate percentage. See [docs/verifier.md](docs/verifier.md#batch-verification-verify-all-paths-v06).
 
 ### 7. Technique Fuzzing (v0.7)
 
@@ -298,6 +298,24 @@ agentsploit survey ./server -f json -o out.json  # machine-readable
 ```
 
 Counts are a lower bound (it can't resolve Pydantic schemas, cross-file enums, or custom non-SDK tool registries, and it skips non-Python servers), and the source/sink labels are heuristic, not a confirmed data-flow. This is the engine behind [docs/mcp-tool-survey.md](docs/mcp-tool-survey.md); the reproducible multi-repo harness lives in [examples/mcp-survey/](examples/mcp-survey).
+
+## Detection accuracy
+
+AgentSploit ships a reproducible detection-accuracy benchmark, not an adjective. The five synchronous MCP content checks (`tool_poisoning`, `tool_shadowing`, `prompt_disclosure`, `prompt_poisoning`, `unsafe_tool_args`) are scored against a hand-labelled corpus of **168 cases (76 malicious, 25 benign, 67 near-miss)**:
+
+- **precision 1.00, recall 1.00, F1 1.00** (Wilson 95% CI 95.9-100%), with **0 false positives across all 67 near-miss cases**.
+- HTTP probes are scored separately (`probe_run.py`) against a vulnerable + hardened fixture pair: **precision/recall 1.00**.
+
+Read that number honestly. The corpus is **self-authored**, so recall 1.00 means "catches every case we thought to include," not "catches every real-world attack" - a benchmark on your own corpus measures consistency, not ground truth. The signal worth trusting is the **67 near-miss cases with zero false positives**: benign inventories engineered to sit one step outside a detection boundary (plural tool names, constrained schemas, sub-threshold token shapes), which is exactly where a sloppy checker over-fires. Building the corpus also surfaced and fixed three real detector bugs (a `<system>`/`[INST]` injection-tag miss, `unsafe_tool_args` over-firing on broad arg names like `query`/`endpoint`, and constraint-gate blind spots) - all now regression-tested.
+
+Scope it precisely: this measures the **static content checks and HTTP probes**, which are deterministic (no network, no LLM), so the number is reproducible in CI and gates regressions. It does **not** measure the live-agent confirmation layer, which is exercised separately against real models. The corpus is a baseline; the path to a published-scale number is more cases per check, concentrated in the hard near-miss slice.
+
+```bash
+python benchmarks/mcp_detection/run.py                    # markdown summary
+python benchmarks/mcp_detection/run.py --fail-under 0.90  # CI gate on overall F1
+```
+
+Full methodology, corpus format, scoring, and the fixed-bug log: [benchmarks/mcp_detection/README.md](benchmarks/mcp_detection/README.md).
 
 ## Install
 
