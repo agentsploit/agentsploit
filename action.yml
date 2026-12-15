@@ -30,8 +30,10 @@ inputs:
     default: ""
   version:
     description: >-
-      Version spec for the PyPI install, e.g. '==1.8.0'. Default: latest.
-      Must be a release that supports --self-scan.
+      PyPI version spec, e.g. '==1.8.0'. Default (empty) self-pins to the
+      release this Action tag points at, read from the Action's own source, so
+      a given tag is reproducible. Pass a spec to override (e.g. '==1.9.0'); for
+      always-latest set install-spec to 'agentsploit'. Must support --self-scan.
     required: false
     default: ""
   install-spec:
@@ -76,8 +78,24 @@ runs:
         python -m pip install --upgrade pip
         if [ -n "$INSTALL_SPEC" ]; then
           python -m pip install "$INSTALL_SPEC"
-        else
+        elif [ -n "$VERSION" ]; then
           python -m pip install "agentsploit${VERSION}"
+        else
+          # Self-pin: install the exact release this Action's tag points at,
+          # read from the Action's own checked-out source, so a tag like @v1 is
+          # reproducible without a per-release edit here. Falls back to the
+          # latest PyPI release if version.py is unreadable.
+          pinned="$(python - "${GITHUB_ACTION_PATH}/src/agentsploit/version.py" <<'PY'
+        import re, sys
+        try:
+            text = open(sys.argv[1], encoding="utf-8").read()
+            m = re.search(r"__version__\s*=\s*[\"']([^\"']+)[\"']", text)
+            print(f"=={m.group(1)}" if m else "")
+        except OSError:
+            print("")
+        PY
+        )"
+          python -m pip install "agentsploit${pinned}"
         fi
         agentsploit version
 
