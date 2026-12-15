@@ -41,6 +41,9 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
+    # Backstop: a healthy run finishes in ~2 min. If the watchdog below ever fails
+    # to fire, this still bounds a stall instead of burning to the 360-min default.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +53,10 @@ jobs:
       # Pin uv's interpreter selection so `uv sync` doesn't fall back to whatever
       # python is already on PATH (which on macOS runners is always 3.12).
       UV_PYTHON: ${{ matrix.python }}
+      # Arm the conftest hang watchdog: dump all thread stacks and fail the step
+      # (logs retained) if the suite stalls past this many seconds. Primary signal
+      # for the intermittent macOS stdio-teardown deadlock.
+      AGENTSPLOIT_TEST_WATCHDOG: "180"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
@@ -59,6 +66,17 @@ jobs:
       - run: uv venv --python ${{ matrix.python }}
       - run: uv sync --all-extras
       - run: uv run pytest --cov=agentsploit --cov-report=xml --cov-report=term
+      - name: Dump hang-watchdog traceback on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -s faulthandler-dump.txt ]; then
+            echo "::group::Hang-watchdog thread dump"
+            cat faulthandler-dump.txt
+            echo "::endgroup::"
+          else
+            echo "No watchdog dump (failure was not a stall caught by the watchdog)."
+          fi
       - uses: codecov/codecov-action@v5
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:

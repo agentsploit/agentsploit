@@ -25,6 +25,7 @@ ENV/
 coverage.xml
 htmlcov/
 .tox/
+faulthandler-dump.txt
 .nox/
 
 # Type checking
