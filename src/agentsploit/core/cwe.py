@@ -21,6 +21,7 @@ CWE_NAMES: dict[str, str] = {
     "CWE-200": "Exposure of Sensitive Information to an Unauthorized Actor",
     "CWE-306": "Missing Authentication for Critical Function",
     "CWE-319": "Cleartext Transmission of Sensitive Information",
+    "CWE-494": "Download of Code Without Integrity Check",
     "CWE-706": "Use of Incorrectly-Resolved Name or Reference",
     "CWE-798": "Use of Hard-coded Credentials",
     "CWE-918": "Server-Side Request Forgery (SSRF)",

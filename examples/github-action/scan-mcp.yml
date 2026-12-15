@@ -26,7 +26,10 @@ jobs:
         uses: agentsploit/agentsploit@v1
         with:
           target: stdio://./server.py
-          fail-on: error # fail the PR on critical/high findings
+          # Report-only by default: the build stays green and findings surface as
+          # annotations + SARIF. Once you have reviewed a few runs, uncomment the
+          # next line to fail the PR on critical/high findings.
+          # fail-on: error
 
       # Option A - surface findings in the Security tab (dedup via SARIF fingerprints).
       - name: Upload SARIF

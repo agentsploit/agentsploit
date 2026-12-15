@@ -27,7 +27,8 @@ jobs:
         uses: agentsploit/agentsploit@v1
         with:
           target: stdio://./server.py
-          fail-on: error
+          # Default is report-only (build stays green; findings surface as
+          # annotations). Add `fail-on: error` to gate once findings are tuned.
       - if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
@@ -42,7 +43,7 @@ A complete, copy-pasteable workflow is in
 | Input | Default | Description |
 |---|---|---|
 | `target` | *(required)* | MCP URI to scan (`stdio://./server.py`, `http://localhost:8080/mcp`, ...). Must be infrastructure you own or control. |
-| `fail-on` | `error` | Fail when a finding at or above this SARIF level is present: `none`, `note`, `warning`, `error`, `any`. `error` = critical/high. |
+| `fail-on` | `none` | Fail when a finding at or above this SARIF level is present: `none`, `note`, `warning`, `error`, `any`. Default `none` is report-only (findings still surface as annotations); set `error` to gate on critical/high. |
 | `sarif` | `agentsploit.sarif` | Path for the SARIF report. |
 | `checks` | *(all)* | Comma/space-separated subset of checks to run. |
 | `version` | *(latest)* | PyPI version spec, e.g. `==1.8.0`. Must be a release that supports `--self-scan`. |
@@ -57,9 +58,18 @@ A complete, copy-pasteable workflow is in
 | `sarif-file` | Path to the SARIF report. |
 | `findings-count` | Number of findings (SARIF results). |
 
+## Rollout posture
+
+New scanners earn trust gradually, so the Action defaults to **report-only**
+(`fail-on: none`): it scans, writes SARIF, and surfaces findings as workflow
+annotations, but does not fail the build. Review a few runs, confirm the findings
+are real for your servers, then tighten to `fail-on: error` (or `warning`/`any`) to
+gate merges. This mirrors how teams usually adopt a CI security check: observe
+first, enforce once tuned.
+
 ## Three ways to consume the result
 
-- **Fail the build** - `fail-on: error` (default) breaks the PR on critical/high findings. Use `fail-on: none` to report without gating.
+- **Fail the build** - set `fail-on: error` to break the PR on critical/high findings. The default `none` is report-only (findings surface as annotations but the build stays green).
 - **Security tab** - upload the SARIF with `github/codeql-action/upload-sarif`. Findings dedup across runs via their fingerprints. *Note:* on **private** repos this requires GitHub Advanced Security.
 - **Build artifact** - no GHAS? Upload the SARIF with `actions/upload-artifact` and read it from the run.
 

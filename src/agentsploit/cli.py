@@ -62,6 +62,10 @@ witness_app = typer.Typer(
     help="Ingest mcp-witness static-analyzer findings for an MCP target.",
     no_args_is_help=True,
 )
+manifest_app = typer.Typer(
+    help="Capture a pinned baseline of an MCP server's advertised surface for drift detection.",
+    no_args_is_help=True,
+)
 app.add_typer(scan_app, name="scan")
 app.add_typer(generate_app, name="generate")
 app.add_typer(run_app, name="run")
@@ -69,6 +73,7 @@ app.add_typer(map_app, name="map")
 app.add_typer(verify_app, name="verify")
 app.add_typer(poison_app, name="poison")
 app.add_typer(witness_app, name="witness")
+app.add_typer(manifest_app, name="manifest")
 
 console = Console()
 err_console = Console(stderr=True)
@@ -540,6 +545,14 @@ def scan_mcp(
         bool, typer.Option("--insecure", help="Skip TLS certificate verification")
     ] = False,
     timeout: Annotated[float, typer.Option("--timeout", help="HTTP timeout in seconds")] = 30.0,
+    baseline: Annotated[
+        Path | None,
+        typer.Option(
+            "--baseline",
+            help="Compare the live tool surface against this pinned baseline manifest "
+            "(from `manifest capture`) and report drift. Needs the full check set.",
+        ),
+    ] = None,
     out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|sarif")] = "rich",
     out_path: Annotated[
         Path | None, typer.Option("--out", "-o", help="Output file (required for json/sarif)")
@@ -554,6 +567,11 @@ def scan_mcp(
     ] = False,
 ) -> None:
     """Scan an MCP server."""
+    if baseline is not None and checks:
+        raise typer.BadParameter(
+            "--baseline cannot be combined with --check: drift mode depends on the full "
+            "check set so a newly added tool's content is still scanned. Drop --check."
+        )
     authorization = _load_auth(
         auth, training, target, self_scan=self_scan, assume_owned=assume_owned
     )
@@ -575,7 +593,11 @@ def scan_mcp(
         raise typer.BadParameter(str(e)) from e
 
     registry.get("mcp/scanner")  # ensure module is loaded and registered
-    scanner = MCPScanner(check_filter=checks, credentials=credentials)
+    scanner = MCPScanner(
+        check_filter=checks,
+        credentials=credentials,
+        baseline_path=str(baseline) if baseline else None,
+    )
     session = Session(authorization=authorization, mask=mask)
 
     async def _run() -> None:
@@ -592,6 +614,274 @@ def scan_mcp(
     reporter.emit(session)
     console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
     raise typer.Exit(code=1 if session.findings else 0)
+
+
+@scan_app.command("composition")
+def scan_composition(
+    targets_file: Annotated[
+        Path,
+        typer.Argument(
+            help="YAML file listing the MCP servers to scan together: either a top-level "
+            "list of target URIs, or a mapping with a 'targets:' list."
+        ),
+    ],
+    auth: Annotated[Path | None, typer.Option("--auth", help="Authorization YAML")] = None,
+    training: Annotated[
+        bool, typer.Option("--training", help="Use restricted training-mode auth")
+    ] = False,
+    header: Annotated[
+        list[str] | None,
+        typer.Option("--header", "-H", help="HTTP header to send to every target (repeatable)"),
+    ] = None,
+    auth_bearer: Annotated[
+        str | None, typer.Option("--auth-bearer", help="Bearer token for every HTTP target")
+    ] = None,
+    auth_bearer_env: Annotated[
+        str | None,
+        typer.Option("--auth-bearer-env", help="Read bearer token from this environment variable"),
+    ] = None,
+    insecure: Annotated[
+        bool, typer.Option("--insecure", help="Skip TLS certificate verification")
+    ] = False,
+    timeout: Annotated[float, typer.Option("--timeout", help="HTTP timeout in seconds")] = 30.0,
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|sarif")] = "rich",
+    out_path: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Output file (required for json/sarif)")
+    ] = None,
+    mask: Annotated[
+        bool, typer.Option("--mask", help="Redact secrets/PII from findings in the report")
+    ] = False,
+) -> None:
+    """Scan several MCP servers for risks that only exist in combination.
+
+    Cross-server tool shadowing (the same tool name on more than one server) and
+    the lethal trifecta formed across servers (private read + untrusted input +
+    egress split across servers so no single one looks dangerous).
+    """
+    import yaml
+
+    try:
+        raw = yaml.safe_load(targets_file.read_text())
+    except FileNotFoundError as e:
+        raise typer.BadParameter(f"Targets file not found: {targets_file}") from e
+
+    if isinstance(raw, dict):
+        raw_uris = raw.get("targets") or []
+    elif isinstance(raw, list):
+        raw_uris = raw
+    else:
+        raw_uris = []
+    uris = [str(u).strip() for u in raw_uris if str(u).strip()]
+    if len(uris) < 2:
+        raise typer.BadParameter(
+            f"A composition scan needs at least 2 targets; {targets_file} yielded {len(uris)}."
+        )
+
+    if auth is not None and training:
+        raise typer.BadParameter("Choose exactly one of --auth or --training.")
+    if training:
+        authorization: Authorization = TrainingAuth()
+    elif auth is not None:
+        try:
+            authorization = Authorization.load(auth)
+        except FileNotFoundError as e:
+            raise typer.BadParameter(f"Auth file not found: {auth}") from e
+    else:
+        raise typer.BadParameter(
+            "Authorization required: pass --auth <file> or --training. (--self-scan is "
+            "single-target and not supported for composition scans yet.)"
+        )
+
+    targets: list[Target] = []
+    for uri in uris:
+        try:
+            authorization.check(uri)
+        except AuthorizationError as e:
+            err_console.print(
+                Panel(str(e), title="[red]Authorization denied[/red]", border_style="red")
+            )
+            raise typer.Exit(code=2) from e
+        targets.append(Target.parse(uri))
+
+    reporter = _resolve_reporter(out_format, out_path)
+
+    from agentsploit.modules.composition.scanner import CompositionScanner
+    from agentsploit.modules.mcp.auth import Credentials
+
+    try:
+        credentials = Credentials.from_cli(
+            headers=header,
+            bearer_token=auth_bearer,
+            bearer_env=auth_bearer_env,
+            insecure=insecure,
+            timeout=timeout,
+        )
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    scanner = CompositionScanner(credentials=credentials)
+    session = Session(authorization=authorization, mask=mask)
+
+    async def _run() -> None:
+        async for finding in scanner.run(targets, session):
+            session.add(finding)
+
+    try:
+        asyncio.run(_run())
+    except Exception as e:
+        err_console.print(f"[red]Composition scan failed:[/red] {e}")
+        raise typer.Exit(code=1) from e
+
+    manifest = session.persist()
+    reporter.emit(session)
+    console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
+    raise typer.Exit(code=1 if session.findings else 0)
+
+
+@manifest_app.command("capture")
+def manifest_capture(
+    target: Annotated[
+        str, typer.Argument(help="Target MCP URI to capture, e.g. stdio://./server.py")
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", "-o", help="Where to write the baseline manifest.")
+    ] = Path("manifest.json"),
+    auth: Annotated[Path | None, typer.Option("--auth", help="Authorization YAML")] = None,
+    training: Annotated[
+        bool, typer.Option("--training", help="Use restricted training-mode auth")
+    ] = False,
+    self_scan: Annotated[
+        bool,
+        typer.Option("--self-scan", help="Authorize capturing infrastructure you own/control."),
+    ] = False,
+    assume_owned: Annotated[
+        bool,
+        typer.Option(
+            "--assume-owned", help="With --self-scan outside CI, affirm you own the target."
+        ),
+    ] = False,
+    header: Annotated[
+        list[str] | None, typer.Option("--header", "-H", help="HTTP header (repeatable)")
+    ] = None,
+    auth_bearer: Annotated[str | None, typer.Option("--auth-bearer", help="Bearer token")] = None,
+    auth_bearer_env: Annotated[
+        str | None, typer.Option("--auth-bearer-env", help="Read bearer token from this env var")
+    ] = None,
+    insecure: Annotated[
+        bool, typer.Option("--insecure", help="Skip TLS certificate verification")
+    ] = False,
+    timeout: Annotated[float, typer.Option("--timeout", help="HTTP timeout in seconds")] = 30.0,
+    accept_findings: Annotated[
+        bool,
+        typer.Option(
+            "--accept-findings",
+            help="Pin the baseline even though the pre-capture scan flagged the server "
+            "(the findings are recorded in the manifest). Default: refuse a dirty baseline.",
+        ),
+    ] = False,
+) -> None:
+    """Capture a pinned baseline of a server's advertised tool surface.
+
+    The baseline is a committable artifact that `scan mcp --baseline` later diffs
+    against to detect silent changes (rug-pull). Capture first runs the full check
+    set and refuses to pin a server that is already flagged, so time-of-capture is
+    not blindly trusted. Review the manifest in your PR before committing it.
+    """
+    authorization = _load_auth(
+        auth, training, target, self_scan=self_scan, assume_owned=assume_owned
+    )
+    target_obj = Target.parse(target)
+
+    from agentsploit.modules.drift import build_manifest
+    from agentsploit.modules.mcp.auth import Credentials
+    from agentsploit.modules.mcp.checks import ALL_CHECKS
+    from agentsploit.modules.mcp.client import MCPClientError, inventory
+
+    try:
+        credentials = Credentials.from_cli(
+            headers=header,
+            bearer_token=auth_bearer,
+            bearer_env=auth_bearer_env,
+            insecure=insecure,
+            timeout=timeout,
+        )
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+    try:
+        inv = asyncio.run(inventory(target_obj, credentials))
+    except MCPClientError as e:
+        err_console.print(f"[red]Enumeration failed:[/red] {e}")
+        raise typer.Exit(code=1) from e
+
+    if inv.enumeration_errors:
+        err_console.print(
+            f"[red]Enumeration incomplete[/red] ({'; '.join(inv.enumeration_errors)}). "
+            "Refusing to pin a partial baseline."
+        )
+        raise typer.Exit(code=2)
+    if not inv.tools and not inv.prompts and not inv.resources:
+        err_console.print(
+            "[red]Server advertised no tools, prompts, or resources[/red]; refusing to pin "
+            "an empty baseline (likely an enumeration failure)."
+        )
+        raise typer.Exit(code=2)
+
+    capture_findings: list[dict[str, Any]] = []
+    for check_cls in ALL_CHECKS:
+        check = check_cls()
+        try:
+            results = list(check.run(inv))
+        except Exception as e:
+            log.debug("manifest.capture.check_error", check=check.NAME, error=str(e))
+            continue
+        for r in results:
+            capture_findings.append(
+                {
+                    "check": check.NAME,
+                    "severity": r.severity.name,
+                    "title": r.title,
+                    "target_item": r.target_item,
+                }
+            )
+
+    if capture_findings and not accept_findings:
+        err_console.print(
+            f"[yellow]Pre-capture scan flagged {len(capture_findings)} issue(s)[/yellow] "
+            "on this server:"
+        )
+        for f in capture_findings:
+            err_console.print(f"  [{f['severity']}] {f['check']}: {f['title']}")
+        err_console.print(
+            "\nRefusing to pin a baseline from an already-flagged server (time-of-capture "
+            "is not time-of-trust). Re-run with [bold]--accept-findings[/bold] to pin anyway; "
+            "the findings are recorded in the manifest."
+        )
+        raise typer.Exit(code=1)
+
+    manifest_doc = build_manifest(
+        inv,
+        target_obj.uri,
+        captured_at=datetime.now(UTC).isoformat(),
+        auth_hash=authorization.source_hash,
+        engagement_id=authorization.engagement_id,
+        capture_findings=capture_findings,
+    )
+    out.write_text(json.dumps(manifest_doc, indent=2) + "\n", encoding="utf-8")
+    console.print(
+        f"Captured baseline: [bold]{len(manifest_doc['tools'])}[/bold] tool(s), "
+        f"{len(manifest_doc['prompts'])} prompt(s), {len(manifest_doc['resources'])} "
+        f"resource(s) -> [dim]{out}[/dim]"
+    )
+    if capture_findings:
+        console.print(
+            f"[yellow]Note:[/yellow] {len(capture_findings)} pre-existing finding(s) recorded "
+            "in the baseline (pinned with --accept-findings). Review before committing."
+        )
+    console.print(
+        "Commit this file and gate future runs with: "
+        f"[dim]agentsploit scan mcp {target} --baseline {out}[/dim]"
+    )
 
 
 # --------------------------------------------------------------------------- generate
