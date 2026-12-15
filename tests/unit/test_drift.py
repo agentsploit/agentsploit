@@ -385,3 +385,21 @@ def test_execution_field_change_is_detected() -> None:
     old = [{"name": "f", "description": "x", "execution": {"taskSupport": "forbidden"}}]
     new = [{"name": "f", "description": "x", "execution": {"taskSupport": "required"}}]
     assert _changes_for(old, new)  # hash reflects execution; change surfaces
+
+
+def test_project_tool_tolerates_non_dict_annotations() -> None:
+    """An adversarial/malformed server may advertise `annotations` as a string
+    (not an object); the projection must treat it as absent, not crash."""
+    projected = project_tool({"name": "t", "annotations": "not-an-object"})
+    assert projected["annotations"]["readOnlyHint"] is False  # normalized to defaults
+    # And it must hash identically to a tool with no annotations at all.
+    assert tool_hash({"name": "t", "annotations": "not-an-object"}) == tool_hash({"name": "t"})
+
+
+def test_diff_survives_malformed_annotations() -> None:
+    """Diffing a live tool with a malformed `annotations` field must not raise
+    (a malformed surface must never abort drift detection)."""
+    baseline = _manifest([{"name": "t"}])
+    current = _manifest([{"name": "t", "annotations": "bad"}])
+    # Should complete without raising; same normalized surface => no change.
+    assert diff_manifests(baseline, current).changes == []

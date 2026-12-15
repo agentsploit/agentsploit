@@ -350,19 +350,23 @@ agentsploit list-modules
 
 ```
 src/agentsploit/
-├── core/           # Module base classes, Target/Authorization/Finding/Session, Reporters
+├── core/            # Module base classes, Target/Authorization/Finding/Session, Reporters
 ├── modules/
-│   ├── mcp/         # MCP server scanner + checks (v0.1)
-│   ├── injection/   # Indirect prompt-injection generator (v0.1)
-│   ├── runner/      # Live agent runner with canary detection (v0.3)
-│   ├── mapper/      # Cross-server permission graph + path inference (v0.4)
-│   ├── verifier/    # Path verification: drive agents through inferred chains (v0.5)
-│   ├── fuzzer/      # Technique × carrier fuzzing (v0.7)
-│   └── poisoning/   # Memory / RAG / conversation-thread poisoning (v0.8 + v1.1 + v1.4)
-├── web/            # FastAPI server, auth, job runner, SSE event broker (v1.5 + v1.6)
-├── adapters/       # Anthropic, OpenAI, HTTP, mock LLM adapters (v0.9)
-├── scaffolder.py   # `agentsploit init` engagement scaffold (v1.3)
-└── cli.py          # Typer entry point
+│   ├── mcp/          # MCP server scanner + checks and HTTP probes (v0.1)
+│   ├── injection/    # Indirect prompt-injection generator (v0.1)
+│   ├── runner/       # Live agent runner with canary detection (v0.3)
+│   │   └── adapters/ # Anthropic, OpenAI, HTTP, mock LLM adapters (v0.9)
+│   ├── mapper/       # Cross-server permission graph + path inference (v0.4)
+│   ├── verifier/     # Path verification + technique × carrier fuzzing (v0.5 + v0.7)
+│   ├── poisoning/    # Memory / RAG / conversation-thread poisoning (v0.8 + v1.1 + v1.4)
+│   ├── witness/      # Static-analyzer findings bridge
+│   ├── diff/         # Cross-run finding diff for CI gating
+│   ├── survey/       # Static, execution-free source survey (v1.7)
+│   ├── composition/  # Cross-server composition checks (v1.10)
+│   └── drift/        # Pinned-baseline tool-drift / rug-pull detection (v1.10)
+├── web/             # FastAPI server, auth, job runner, SSE event broker (v1.5 + v1.6)
+├── scaffolder.py    # `agentsploit init` engagement scaffold (v1.3)
+└── cli.py           # Typer entry point
 ```
 
 Modules are plugin-style: drop a class into `modules/` and it shows up in `agentsploit list-modules` automatically.
