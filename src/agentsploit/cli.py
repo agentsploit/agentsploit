@@ -29,6 +29,7 @@ from agentsploit.core import (
     TrainingAuth,
     registry,
 )
+from agentsploit.core.finding import Severity
 from agentsploit.utils.logging import configure_logging, get_logger
 from agentsploit.version import __version__
 
@@ -613,7 +614,7 @@ def scan_mcp(
     manifest = session.persist()
     reporter.emit(session)
     console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
-    raise typer.Exit(code=1 if session.findings else 0)
+    raise typer.Exit(code=1 if any(f.severity >= Severity.HIGH for f in session.findings) else 0)
 
 
 @scan_app.command("composition")
@@ -701,7 +702,10 @@ def scan_composition(
                 Panel(str(e), title="[red]Authorization denied[/red]", border_style="red")
             )
             raise typer.Exit(code=2) from e
-        targets.append(Target.parse(uri))
+        try:
+            targets.append(Target.parse(uri))
+        except ValueError as e:
+            raise typer.BadParameter(f"Invalid target URI {uri!r}: {e}") from e
 
     reporter = _resolve_reporter(out_format, out_path)
 
@@ -735,7 +739,7 @@ def scan_composition(
     manifest = session.persist()
     reporter.emit(session)
     console.print(f"\nSession manifest: [dim]{manifest}[/dim]")
-    raise typer.Exit(code=1 if session.findings else 0)
+    raise typer.Exit(code=1 if any(f.severity >= Severity.HIGH for f in session.findings) else 0)
 
 
 @manifest_app.command("capture")
@@ -784,8 +788,9 @@ def manifest_capture(
 
     The baseline is a committable artifact that `scan mcp --baseline` later diffs
     against to detect silent changes (rug-pull). Capture first runs the full check
-    set and refuses to pin a server that is already flagged, so time-of-capture is
-    not blindly trusted. Review the manifest in your PR before committing it.
+    set and the applicable HTTP transport probes, and refuses to pin a server that
+    is already flagged, so time-of-capture is not blindly trusted. Review the
+    manifest in your PR before committing it.
     """
     authorization = _load_auth(
         auth, training, target, self_scan=self_scan, assume_owned=assume_owned
@@ -794,7 +799,7 @@ def manifest_capture(
 
     from agentsploit.modules.drift import build_manifest
     from agentsploit.modules.mcp.auth import Credentials
-    from agentsploit.modules.mcp.checks import ALL_CHECKS
+    from agentsploit.modules.mcp.checks import ALL_CHECKS, ALL_PROBES
     from agentsploit.modules.mcp.client import MCPClientError, inventory
 
     try:
@@ -845,6 +850,33 @@ def manifest_capture(
                 }
             )
 
+    # The real scan (MCPScanner) also runs the HTTP transport probes, so the
+    # dirty-baseline gate must evaluate them too: otherwise an HTTP server the
+    # scanner flags HIGH/CRITICAL (auth bypass, credentialed CORS, ...) would be
+    # pinned anyway. Probes no-op on stdio targets (applies_to returns False).
+    async def _capture_probes() -> list[tuple[str, Any]]:
+        collected: list[tuple[str, Any]] = []
+        for probe_cls in ALL_PROBES:
+            probe = probe_cls()
+            if not probe.applies_to(target_obj):
+                continue
+            try:
+                async for r in probe.run(target_obj, credentials):
+                    collected.append((probe.NAME, r))
+            except Exception as e:
+                log.debug("manifest.capture.probe_error", probe=probe.NAME, error=str(e))
+        return collected
+
+    for probe_name, pr in asyncio.run(_capture_probes()):
+        capture_findings.append(
+            {
+                "check": probe_name,
+                "severity": pr.severity.name,
+                "title": pr.title,
+                "target_item": pr.target_item,
+            }
+        )
+
     if capture_findings and not accept_findings:
         err_console.print(
             f"[yellow]Pre-capture scan flagged {len(capture_findings)} issue(s)[/yellow] "
@@ -867,6 +899,7 @@ def manifest_capture(
         engagement_id=authorization.engagement_id,
         capture_findings=capture_findings,
     )
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest_doc, indent=2) + "\n", encoding="utf-8")
     console.print(
         f"Captured baseline: [bold]{len(manifest_doc['tools'])}[/bold] tool(s), "

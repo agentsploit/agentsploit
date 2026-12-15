@@ -191,14 +191,21 @@ class MCPScanner(Module):
         if warn:
             return [self._drift_error_finding(target_uri, warn)]
 
-        current = build_manifest(
-            inv,  # type: ignore[arg-type]
-            target_uri,
-            captured_at="",
-            auth_hash="",
-            engagement_id="",
-        )
-        diff = diff_manifests(baseline, current)
+        # Projecting/diffing a live, possibly adversarial surface must never abort
+        # the whole scan: a malformed tool is reported as a visible drift-error
+        # finding, consistent with the per-check isolation above.
+        try:
+            current = build_manifest(
+                inv,  # type: ignore[arg-type]
+                target_uri,
+                captured_at="",
+                auth_hash="",
+                engagement_id="",
+            )
+            diff = diff_manifests(baseline, current)
+        except Exception as e:
+            log.warning("mcp.drift.error", target=target_uri, error=str(e))
+            return [self._drift_error_finding(target_uri, f"drift comparison failed: {e}")]
         return list(drift_findings(diff, target_uri))
 
     @staticmethod

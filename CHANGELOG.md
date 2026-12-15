@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scan mcp` / `scan composition` exit code is now severity-based**, matching the
+  documented contract (`docs/cli-reference.md`): exit `1` only when a CRITICAL/HIGH
+  finding (or an operational error) is present, else `0`. Previously the always-present
+  INFO `mcp/inventory` sentinel tripped a presence-based gate, so exit `0` was
+  unreachable for any reachable server and a clean scan was indistinguishable from a
+  flagged one. CI pipelines gating on the exit code can now actually pass. (The GitHub
+  Action gates via SARIF `fail-on` and is unaffected.)
+- **`manifest capture` now also runs the applicable HTTP transport probes** before
+  pinning a baseline, not just the static checks. An HTTP server that `scan mcp` would
+  flag HIGH/CRITICAL via a transport probe (auth bypass, credentialed CORS, ...) is now
+  correctly refused by the dirty-baseline gate instead of being pinned anyway.
+- **`manifest capture --out` creates missing parent directories** instead of crashing
+  with `FileNotFoundError` after completing the (expensive) enumeration and scan.
+- **`scan composition` reports a clean error for a malformed target URI** instead of an
+  uncaught `ValueError` traceback out of `Target.parse`.
+- **Tool-drift projection tolerates a malformed (non-object) `annotations` field** on a
+  live tool, and the drift comparison is now isolated so a malformed or adversarial
+  surface is reported as a visible `drift-error` finding rather than aborting the scan.
+
+### Changed
+
+- Corrected the README architecture tree (the `modules/fuzzer/` and top-level
+  `adapters/` entries did not exist; added the `composition`, `drift`, `survey`,
+  `witness`, and `diff` modules).
+
 ## [1.10.0] - 2026-12-14
 
 ### Added

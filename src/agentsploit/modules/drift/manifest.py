@@ -88,7 +88,11 @@ def project_tool(tool: dict[str, Any]) -> dict[str, Any]:
     fields a server may attach are intentionally not hashed (they would be noisy and
     are not model-facing); this is a documented v1 limitation.
     """
-    ann = tool.get("annotations") or {}
+    ann = tool.get("annotations")
+    if not isinstance(ann, dict):
+        # An adversarial/malformed server may advertise a non-object `annotations`
+        # (e.g. a string); treat it as absent rather than crashing the projection.
+        ann = {}
     annotations = {"title": ann.get("title")}
     for hint, default in _ANNOTATION_DEFAULTS.items():
         annotations[hint] = ann.get(hint, default)
