@@ -46,7 +46,7 @@ A complete, copy-pasteable workflow is in
 | `fail-on` | `none` | Fail when a finding at or above this SARIF level is present: `none`, `note`, `warning`, `error`, `any`. Default `none` is report-only (findings still surface as annotations); set `error` to gate on critical/high. |
 | `sarif` | `agentsploit.sarif` | Path for the SARIF report. |
 | `checks` | *(all)* | Comma/space-separated subset of checks to run. |
-| `version` | *(latest)* | PyPI version spec, e.g. `==1.8.0`. Must be a release that supports `--self-scan`. |
+| `version` | *(self-pinned)* | PyPI version spec, e.g. `==1.8.0`. Empty self-pins to the release the Action tag points at (reproducible). For always-latest, set `install-spec: agentsploit`. Must support `--self-scan`. |
 | `install-spec` | *(none)* | Advanced: `pip install` this instead (e.g. `.` to run against a checkout, or a VCS URL). |
 | `python-version` | `3.12` | Python to set up. |
 | `working-directory` | `.` | Directory to run the scan from. |

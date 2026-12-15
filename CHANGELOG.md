@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The GitHub Action now **self-pins** its install to the release its tag points
+  at (read from the Action's own checked-out `version.py`) instead of floating to
+  the latest PyPI release, so a ref like `@v1` is reproducible. Override with the
+  `version` input, or set `install-spec: agentsploit` for always-latest.
+
 ## [1.10.1] - 2026-12-14
 
 ### Fixed

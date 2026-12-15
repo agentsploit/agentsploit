@@ -48,3 +48,13 @@ jobs:
         with:
           name: agentsploit-selftest-sarif
           path: ${{ steps.scan.outputs.sarif-file }}
+
+      # Exercise the self-pin install path (no install-spec, no version): the
+      # action must derive its version from its own source and install that
+      # exact release from PyPI, rather than floating to latest.
+      - name: Self-pin install path resolves the source version
+        uses: ./
+        with:
+          target: stdio://./tests/fixtures/vulnerable_mcp/server.py
+          sarif: agentsploit-selfpin.sarif
+          fail-on: none
