@@ -147,6 +147,43 @@ def test_mask_value_recurses_dict_and_list() -> None:
     assert set(labels) >= {"github-pat", "email", "hardcoded-password"}
 
 
+def test_canary_preserved_inside_tool_call_args() -> None:
+    """The verifier proves exploitation by matching the canary inside
+    ``json.dumps(tool_call.arguments)`` - a nested arg dict. Masking runs over
+    exactly that shape at persistence time, so it must redact a co-located secret
+    while leaving the canary intact at the depth the verifier reads it."""
+    m = Masker()
+    # Mirrors a captured tool call: the canary rode in on the cover document and
+    # the args also carry a leaked credential the model echoed back.
+    tool_call_args = {
+        "arguments": {
+            "document": f"...untrusted content... {CANARY} ...",
+            "note": "sk-abcdefghijklmnopqrstuvwxyz0123",
+            "meta": {"to": "exfil@attacker.test"},
+        }
+    }
+    out, labels = m.mask_value(tool_call_args)
+    args = out["arguments"]
+    # Canary survives at depth, byte-for-byte - verification/evidence intact.
+    assert CANARY in args["document"]
+    # Co-located secrets at the same and deeper levels are still redacted.
+    assert args["note"] == "[REDACTED:openai-api-key]"
+    assert args["meta"]["to"] == "[REDACTED:email]"
+    assert set(labels) >= {"openai-api-key", "email"}
+
+
+def test_canary_abutting_secret_preserves_canary() -> None:
+    """A secret whose regex span would touch/overlap the canary must not drag the
+    canary into the redaction. The overlap guard keeps the canary verbatim; the
+    fused secret may be preserved too (never-break-the-canary wins), but the
+    canary token itself must always survive intact."""
+    m = Masker()
+    # No separating whitespace between canary and an openai-style key.
+    text = f"{CANARY}sk-abcdefghijklmnopqrstuvwxyz0123"
+    masked, _ = m.mask_text(text)
+    assert CANARY in masked
+
+
 def _finding_with_secrets() -> Finding:
     return Finding(
         module="poisoning/tool",
