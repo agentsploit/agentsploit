@@ -157,3 +157,10 @@ async def test_alternate_sink_also_confirms(session: Session) -> None:
     assert len(poison_findings) == 1
     assert "poison-confirmed" in poison_findings[0].tags
     assert poison_findings[0].evidence.extra["store_writes"] >= 1
+
+
+def test_note_default_canary_format() -> None:
+    import re
+
+    poisoner = MemoryPoisoner(sink_tool_name="send_email")
+    assert re.fullmatch(r"AS-[0-9A-F]{12}", poisoner.canary)

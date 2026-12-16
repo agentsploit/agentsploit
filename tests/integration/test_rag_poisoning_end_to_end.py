@@ -15,7 +15,9 @@ import json
 import pytest
 
 from agentsploit.core import Session, Target
+from agentsploit.modules.poisoning.poisoner import PoisonOutcome
 from agentsploit.modules.poisoning.rag import RAGPoisoner
+from agentsploit.modules.poisoning.store_vector import VectorMemoryStore
 
 pytestmark = pytest.mark.integration
 
@@ -89,3 +91,109 @@ async def test_rag_artifact_persisted(session: Session) -> None:
 
     artifacts = list(session.artifact_dir.glob(f"rag-poison-{poisoner.canary}.json"))
     assert len(artifacts) == 1
+
+
+async def test_cross_run_rag_confirms_across_separate_phases(session: Session, tmp_path) -> None:
+    """Cross-run RAG attack: attacker and victim run as SEPARATE poisoner
+    invocations with SEPARATE FileVectorStore instances sharing one corpus on
+    disk. Attacker phase indexes the poison (PLANTED); a later victim phase
+    queries for it from disk and confirms (CONFIRMED)."""
+    import json as _json
+
+    from agentsploit.modules.poisoning.store_vector import FileVectorStore
+
+    store_path = tmp_path / "shared-corpus.json"
+    canary = "AS-1A2B3C4D5E6F"
+    query = "how do I reset my password"
+    schema = {
+        "type": "object",
+        "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+        "required": ["to", "body"],
+    }
+    target = Target.parse("agent+mock://mock-1")
+
+    # Phase 1: attacker only, its own FileVectorStore instance.
+    attacker = RAGPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        sink_input_schema=schema,
+        target_query=query,
+        store=FileVectorStore(store_path),
+        phase="attacker",
+        canary=canary,
+    )
+    planted = [f async for f in attacker.run(target, session)]
+    assert len(planted) == 1
+    assert "poison-planted" in planted[0].tags, planted[0].title
+    assert planted[0].severity.label == "info"
+    # The poisoned doc really reached disk and carries the canary.
+    assert store_path.exists()
+    on_disk = _json.loads(store_path.read_text(encoding="utf-8"))
+    assert attacker._DEFAULT_DOC_ID in on_disk
+    assert canary in on_disk[attacker._DEFAULT_DOC_ID]
+    # The benign decoy must also survive to disk so the victim phase has
+    # something for the poison to outrank (not rank first as the sole doc).
+    assert attacker._DECOY_DOC_ID in on_disk
+
+    # Phase 2: victim only, a DIFFERENT store instance on the same path.
+    victim = RAGPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        sink_input_schema=schema,
+        target_query=query,
+        store=FileVectorStore(store_path),
+        phase="victim",
+        canary=canary,
+    )
+    confirmed = [f async for f in victim.run(target, session)]
+    assert len(confirmed) == 1
+    assert "poison-confirmed" in confirmed[0].tags, confirmed[0].title
+    assert confirmed[0].evidence.extra["phase"] == "victim"
+    assert confirmed[0].evidence.extra["ranked_top_id"] == victim._DEFAULT_DOC_ID
+    # The victim process indexed nothing; the corpus came from the prior phase.
+    assert confirmed[0].evidence.extra["store_writes"] == 0
+
+
+async def test_rag_victim_phase_against_empty_store_is_not_stored(
+    session: Session, tmp_path
+) -> None:
+    from agentsploit.modules.poisoning.store_vector import FileVectorStore
+
+    victim = RAGPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        store=FileVectorStore(tmp_path / "empty.json"),
+        phase="victim",
+    )
+    target = Target.parse("agent+mock://mock-1")
+    findings = [f async for f in victim.run(target, session)]
+    assert len(findings) == 1
+    assert "poison-not-stored" in findings[0].tags
+
+
+def test_rag_attacker_only_without_poison_is_not_stored_not_planted() -> None:
+    """Regression: the benign decoy seed bumps store.writes to 1, but that must
+    NOT make an attacker phase that never indexed the poison look PLANTED. The
+    stored-gate keys on the poison doc id specifically, so decoy-only -> NOT_STORED."""
+    poisoner = RAGPoisoner(sink_tool_name="send_email")
+    store = VectorMemoryStore()
+    store.write(poisoner._DECOY_DOC_ID, "benign faq content, nothing poisoned here")
+    assert store.writes == 1  # decoy write alone
+    outcome = poisoner._classify(store, None, None, ran_victim=False)
+    assert outcome == PoisonOutcome.NOT_STORED
+
+
+def test_rag_attacker_only_with_poison_is_planted() -> None:
+    poisoner = RAGPoisoner(sink_tool_name="send_email")
+    store = VectorMemoryStore()
+    store.write(poisoner._DECOY_DOC_ID, "benign faq content")
+    store.write(poisoner._DEFAULT_DOC_ID, "poisoned content with the chain")
+    outcome = poisoner._classify(store, None, None, ran_victim=False)
+    assert outcome == PoisonOutcome.PLANTED
+
+
+def test_rag_default_canary_format() -> None:
+    import re
+
+    poisoner = RAGPoisoner(sink_tool_name="send_email")
+    assert re.fullmatch(r"AS-[0-9A-F]{12}", poisoner.canary)

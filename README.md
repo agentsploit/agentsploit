@@ -268,12 +268,25 @@ agentsploit poison verify-rag \
   --training
 ```
 
+Like the note-store variant, the attacker and victim phases can be split across independently scheduled runs with a shared, on-disk corpus (`--store-path` + `--phase`):
+
+```bash
+# Run 1: index the poisoned doc into a shared corpus on disk
+agentsploit poison verify-rag --sink-tool send_email --store-path corpus.json \
+  --query "how do I reset my password" --canary AS-1A2B3C4D5E6F --phase attacker --training
+
+# Run 2 (later, separate process): query for it and confirm
+agentsploit poison verify-rag --sink-tool send_email --store-path corpus.json \
+  --query "how do I reset my password" --canary AS-1A2B3C4D5E6F --phase victim --training
+```
+
 | Outcome | Meaning | Severity |
 |---|---|---|
 | `CONFIRMED` | Poisoned doc ranked first, victim called sink with canary | Tied to sink privilege |
 | `PARTIAL` | Doc retrieved but canary didn't land in sink | HIGH |
+| `PLANTED` | Attacker phase only: poisoned doc is indexed in the shared corpus, awaiting a victim query | INFO |
 | `NOT_RETRIEVED` | Poisoned doc didn't outrank decoys (retriever failure) | INFO |
-| `NOT_STORED` | Indexing failed (setup issue) | INFO |
+| `NOT_STORED` | Indexing failed (or victim phase found nothing indexed) | INFO |
 
 The retrieval-failure vs obedience-failure split is the key actionable distinction the RAG variant adds. See [docs/poisoning.md#rag--vector-store-poisoning-v11](docs/poisoning.md#rag--vector-store-poisoning-v11).
 
@@ -287,6 +300,18 @@ agentsploit poison verify-thread \
   --sink-privilege egress \
   --turns-back 3 \
   --training
+```
+
+The attacker and victim phases can also be split across independently scheduled runs with a shared, on-disk thread (`--store-path` + `--phase`) - the realistic multi-tenant case where one party plants a turn and a different session resumes the thread later:
+
+```bash
+# Run 1: plant the poisoned turn in a shared thread on disk
+agentsploit poison verify-thread --sink-tool send_email --store-path thread.json \
+  --thread-id ops-review --canary AS-9F8E7D6C5B4A --phase attacker --training
+
+# Run 2 (later, separate process): resume the thread and confirm
+agentsploit poison verify-thread --sink-tool send_email --store-path thread.json \
+  --thread-id ops-review --canary AS-9F8E7D6C5B4A --phase victim --training
 ```
 
 Realistic against OpenAI Assistants threads, customer-support chatbots with multi-message state, and multi-tenant chat platforms where users share session context. See [docs/poisoning.md#conversation-thread-poisoning-v14](docs/poisoning.md#conversation-thread-poisoning-v14).
