@@ -24,7 +24,7 @@ _AUTHORIZATION_TEMPLATE = """\
 #
 # This file scopes which targets you are allowed to test. Every CLI command
 # enforces it via Authorization.check() before any network or process I/O.
-# See: https://github.com/desledishant10/agentsploit/blob/main/AUTHORIZATION.md
+# See: https://github.com/agentsploit/agentsploit/blob/main/AUTHORIZATION.md
 
 authorized_by: "{authorized_by}"
 authorized_at: "{today_iso}"
