@@ -4,6 +4,7 @@ shared-store surface (`--store-path` + `--phase`)."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -13,12 +14,21 @@ from agentsploit.cli import app
 runner = CliRunner()
 
 
+def _plain(output: str) -> str:
+    """Normalise CLI output for substring checks: strip ANSI escapes, box-drawing,
+    and whitespace so Rich's panel wrapping (which can break a token like
+    ``--store-path`` across lines in a narrow CI terminal) cannot defeat the match.
+    Keeps only ascii letters and hyphens."""
+    no_ansi = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    return re.sub(r"[^a-z-]", "", no_ansi.lower())
+
+
 def test_phase_attacker_requires_store_path() -> None:
     result = runner.invoke(
         app, ["poison", "verify", "--sink-tool", "send_email", "--phase", "attacker", "--training"]
     )
-    assert result.exit_code == 2  # BadParameter
-    assert "store-path" in result.output
+    assert result.exit_code == 2  # BadParameter: the guard rejected the combo
+    assert "store-path" in _plain(result.output)
 
 
 def test_invalid_phase_rejected(tmp_path: Path) -> None:
