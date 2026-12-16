@@ -18,10 +18,15 @@ def get_adapter(provider: str) -> AgentAdapter:
         from agentsploit.modules.runner.adapters.http import GenericHTTPAdapter
 
         return GenericHTTPAdapter()
+    if provider == "langchain":
+        from agentsploit.modules.runner.adapters.langchain import LangChainAdapter
+
+        return LangChainAdapter()
     if provider == "mock":
         return MockAgentAdapter()
     raise ValueError(
-        f"No adapter for provider {provider!r}. Supported: anthropic, openai, http, mock."
+        f"No adapter for provider {provider!r}. "
+        "Supported: anthropic, openai, http, langchain, mock."
     )
 
 

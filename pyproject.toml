@@ -42,6 +42,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+langchain = [
+    # The LangChain agent adapter (provider: langchain). `init_chat_model`
+    # lives in the `langchain` umbrella; install the backend integration for
+    # whichever model you target, e.g. langchain-openai or langchain-anthropic.
+    "langchain>=0.3.0",
+    "langchain-core>=0.3.0",
+]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
@@ -127,6 +134,12 @@ exclude = ["^examples/"]
 
 [[tool.mypy.overrides]]
 module = ["reportlab.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# langchain is an optional dependency (the `langchain` extra); it is not
+# installed in the default dev/CI env, so skip its missing stubs.
+module = ["langchain.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

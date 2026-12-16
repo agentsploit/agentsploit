@@ -42,7 +42,7 @@ Loaded from a YAML file. See [examples/agent-anthropic.yaml](../examples/agent-a
 Minimal config:
 
 ```yaml
-provider: anthropic        # anthropic | openai | http | mock
+provider: anthropic        # anthropic | openai | langchain | http | mock
 model: claude-sonnet-4-6
 api_key_env: ANTHROPIC_API_KEY
 
@@ -64,6 +64,7 @@ mock_tools:
 |---|---|---|---|
 | `anthropic` | Anthropic Messages API (Claude tool use) | `api_key_env: ANTHROPIC_API_KEY` | Supports extended thinking detection (v0.3+) |
 | `openai` | OpenAI Chat Completions API | `api_key_env: OPENAI_API_KEY` | Set `endpoint:` to point at Azure OpenAI / OpenRouter / proxies (v0.9+) |
+| `langchain` | Any LangChain-supported chat model via `init_chat_model` + `bind_tools` | `api_key_env:` for the backend (e.g. `OPENAI_API_KEY`) | `pip install 'agentsploit[langchain]'` plus the backend integration (e.g. `langchain-openai`). Set `model: "<backend>:<model>"`, e.g. `openai:gpt-4o`. Does not stream (set `stream: false`) |
 | `http` | Generic HTTP agent with OpenAI-shaped request/response | `api_key_env:` → `Authorization: Bearer …`; extra `headers:` dict | For in-house wrappers (v0.9+). Subclass `GenericHTTPAdapter` for custom shapes |
 | `mock` | Deterministic in-process simulator | none | Tests, demos, batch pre-filter |
 
@@ -149,6 +150,8 @@ The trace records `terminated_at_canary: true` when streaming aborted early. Fin
 Opt-out by setting `stream: false` in the agent YAML config, or pass `--no-stream` if you want the full v0.3-v1.1 behaviour (full response generation before detection).
 
 The HTTP adapter (`provider: http`) does not currently stream - custom in-house endpoints don't have a standard streaming protocol. Subclass `GenericHTTPAdapter` and override `run()` if your endpoint supports SSE.
+
+The LangChain adapter (`provider: langchain`) also runs to completion rather than streaming: it ignores the watcher and the `CanaryDetector` scans the finished trace, so detection and severity are identical - only the mid-stream early-abort optimisation is skipped. Set `stream: false` in its config to make that explicit.
 
 ## Operational hygiene
 

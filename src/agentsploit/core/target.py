@@ -18,6 +18,7 @@ class TargetType(StrEnum):
     AGENT_HTTP = "agent_http"
     AGENT_ANTHROPIC = "agent_anthropic"
     AGENT_OPENAI = "agent_openai"
+    AGENT_LANGCHAIN = "agent_langchain"
     AGENT_MOCK = "agent_mock"
 
     @classmethod
@@ -37,6 +38,8 @@ class TargetType(StrEnum):
                 return cls.AGENT_ANTHROPIC
             case "agent+openai":
                 return cls.AGENT_OPENAI
+            case "agent+langchain":
+                return cls.AGENT_LANGCHAIN
             case "agent+mock":
                 return cls.AGENT_MOCK
             case "http" | "https":

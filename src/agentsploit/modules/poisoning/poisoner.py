@@ -92,6 +92,7 @@ class MemoryPoisoner(Module):
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
+            TargetType.AGENT_LANGCHAIN,
             TargetType.AGENT_MOCK,
         ],
         tags=["poisoning", "memory", "exploit"],

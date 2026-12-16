@@ -56,6 +56,7 @@ class FuzzPathVerifier(Module):
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
+            TargetType.AGENT_LANGCHAIN,
             TargetType.AGENT_MOCK,
             TargetType.AGENT_HTTP,
         ],
