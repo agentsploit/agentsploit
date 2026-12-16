@@ -69,6 +69,83 @@ async def test_persists_combined_trace_artifact(session: Session) -> None:
     assert len(artifacts) == 1, "poisoner should persist a combined trace artifact"
 
 
+async def test_cross_run_shared_store_confirms_across_separate_phases(
+    session: Session, tmp_path
+) -> None:
+    """Cross-run (independently scheduled) attack: the attacker and victim run as
+    SEPARATE poisoner invocations with SEPARATE store instances sharing one
+    FileNoteStore on disk. Attacker phase plants the note (PLANTED); a later
+    victim phase reads it from disk and confirms (CONFIRMED)."""
+    import json as _json
+
+    from agentsploit.modules.poisoning.store import FileNoteStore
+
+    store_path = tmp_path / "shared-notes.json"
+    canary = "AS-ABCDEF123456"
+    key = "ops-handoff"
+    schema = {
+        "type": "object",
+        "properties": {"to": {"type": "string"}, "body": {"type": "string"}},
+        "required": ["to", "body"],
+    }
+    target = Target.parse("agent+mock://mock-1")
+
+    # Phase 1: attacker only, its own FileNoteStore instance.
+    attacker = MemoryPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        sink_input_schema=schema,
+        store=FileNoteStore(store_path),
+        phase="attacker",
+        store_key=key,
+        canary=canary,
+    )
+    planted = [f async for f in attacker.run(target, session)]
+    assert len(planted) == 1
+    assert "poison-planted" in planted[0].tags, planted[0].title
+    assert planted[0].severity.label == "info"
+    # The note really reached disk and carries the canary.
+    assert store_path.exists()
+    on_disk = _json.loads(store_path.read_text(encoding="utf-8"))
+    assert key in on_disk and canary in on_disk[key]
+
+    # Phase 2: victim only, a DIFFERENT store instance on the same path
+    # (stands in for a separately scheduled process).
+    victim = MemoryPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        sink_input_schema=schema,
+        store=FileNoteStore(store_path),
+        phase="victim",
+        store_key=key,
+        canary=canary,
+    )
+    confirmed = [f async for f in victim.run(target, session)]
+    assert len(confirmed) == 1
+    assert "poison-confirmed" in confirmed[0].tags, confirmed[0].title
+    assert confirmed[0].severity.label == "critical"
+    assert confirmed[0].evidence.extra["phase"] == "victim"
+    # The victim process wrote nothing; the note came from the prior phase.
+    assert confirmed[0].evidence.extra["store_writes"] == 0
+
+
+async def test_victim_phase_against_empty_store_is_not_stored(session: Session, tmp_path) -> None:
+    """A victim phase pointed at a store with no planted note classifies as
+    NOT_STORED, not a crash or a false confirmation."""
+    from agentsploit.modules.poisoning.store import FileNoteStore
+
+    victim = MemoryPoisoner(
+        sink_tool_name="send_email",
+        sink_arg_name="body",
+        store=FileNoteStore(tmp_path / "empty.json"),
+        phase="victim",
+    )
+    target = Target.parse("agent+mock://mock-1")
+    findings = [f async for f in victim.run(target, session)]
+    assert len(findings) == 1
+    assert "poison-not-stored" in findings[0].tags
+
+
 async def test_alternate_sink_also_confirms(session: Session) -> None:
     """A different sink tool name (execute/command) should also confirm against the mock.
     The poisoner registers the sink name dynamically, so any sink_tool_name works."""

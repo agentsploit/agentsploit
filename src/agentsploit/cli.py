@@ -1757,14 +1757,37 @@ def poison_verify(
     canary: Annotated[
         str | None, typer.Option("--canary", help="Override canary (default: random)")
     ] = None,
+    store_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--store-path",
+            help="Persist the note store to this JSON file so the attacker and victim "
+            "phases can run as separate, independently scheduled invocations "
+            "(cross-run shared store). Default: an ephemeral in-memory store.",
+        ),
+    ] = None,
+    phase: Annotated[
+        str,
+        typer.Option(
+            "--phase",
+            help="Which phase(s) to run: both (default) | attacker | victim. Split "
+            "phases require --store-path and a matching --store-key / --canary.",
+        ),
+    ] = "both",
     out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|sarif")] = "rich",
     out_path: Annotated[
         Path | None, typer.Option("--out", "-o", help="Output file (required for json/sarif)")
     ] = None,
 ) -> None:
     """Two-phase memory poisoning: attacker writes a crafted note, victim reads it
-    and is steered into invoking the sink with the canary."""
+    and is steered into invoking the sink with the canary.
+
+    For a cross-run attack whose producer and consumer are scheduled separately,
+    point both runs at one shared store: `--store-path notes.json --phase attacker`
+    plants the note, then a later `--phase victim` (same store path, store key, and
+    canary) reads it and confirms."""
     from agentsploit.modules.poisoning.poisoner import MemoryPoisoner
+    from agentsploit.modules.poisoning.store import FileNoteStore
     from agentsploit.modules.runner.config import RunnerConfig
 
     base_config: RunnerConfig | None = None
@@ -1781,6 +1804,13 @@ def poison_verify(
     target_obj = Target.parse(target_uri)
     reporter = _resolve_reporter(out_format, out_path)
 
+    store = FileNoteStore(store_path) if store_path is not None else None
+    if phase != "both" and store is None:
+        raise typer.BadParameter(
+            "--phase attacker|victim requires --store-path: the two phases run as "
+            "separate processes and communicate only through the shared store file."
+        )
+
     try:
         poisoner = MemoryPoisoner(
             sink_tool_name=sink_tool,
@@ -1790,6 +1820,8 @@ def poison_verify(
             technique=technique,
             store_key=store_key,
             canary=canary,
+            store=store,
+            phase=phase,
         )
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
