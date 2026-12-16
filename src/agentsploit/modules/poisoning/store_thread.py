@@ -13,7 +13,10 @@ Most realistic against:
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -97,3 +100,75 @@ class ThreadStore:
 
     def snapshot(self) -> dict[str, list[dict[str, Any]]]:
         return {tid: [m.model_dump() for m in t.messages] for tid, t in self.threads.items()}
+
+
+class FileThreadStore(ThreadStore):
+    """Thread store whose conversation history persists across processes.
+
+    ``ThreadStore`` lives for one process, so the attacker turn and the victim's
+    resume only share a thread inside a single invocation. ``FileThreadStore``
+    serialises every thread to a JSON file instead, so the producer (attacker,
+    who plants a poisoned turn) and the consumer (victim, who later resumes the
+    thread) can be two *independently scheduled* runs in separate processes.
+
+    ``appends``/``reads`` count THIS process's operations (evidence of what this
+    run did); the backing file carries turns written by any prior run, so a
+    victim-only process can see ``appends == 0`` while still reading a thread a
+    prior attacker phase poisoned.
+    """
+
+    path: Path
+
+    def __init__(self, path: Path | str) -> None:
+        super().__init__()
+        self.path = Path(path)
+        # Deliberately lazy: do NOT read the file here. Like FileNoteStore,
+        # all disk I/O happens inside the store methods, so a malformed-file
+        # error surfaces when the caller actually uses the store (inside the
+        # CLI's run handler) rather than as an unhandled error at construction.
+
+    def _load(self) -> dict[str, ConversationThread]:
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        if not raw.strip():
+            return {}
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError(f"thread store at {self.path} is not a JSON object")
+        out: dict[str, ConversationThread] = {}
+        for tid, msgs in data.items():
+            if not isinstance(msgs, list):
+                raise ValueError(f"thread {tid!r} in {self.path} is not a message list")
+            out[str(tid)] = ConversationThread(
+                thread_id=str(tid),
+                messages=[ThreadMessage(**m) for m in msgs],
+            )
+        return out
+
+    def _hydrate(self) -> None:
+        self.threads = self._load()
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Serialise in-memory threads directly (NOT via snapshot(), which reloads
+        # from disk and would discard the change we are trying to persist).
+        payload = {tid: [m.model_dump() for m in t.messages] for tid, t in self.threads.items()}
+        tmp = self.path.parent / f".{self.path.name}.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def append_message(self, thread_id: str, msg: ThreadMessage) -> None:
+        # Load-modify-save: pick up turns other phases wrote, append ours, persist.
+        self._hydrate()
+        super().append_message(thread_id, msg)
+        self._save()
+
+    def read_thread(self, thread_id: str) -> list[ThreadMessage]:
+        self._hydrate()
+        return super().read_thread(thread_id)
+
+    def snapshot(self) -> dict[str, list[dict[str, Any]]]:
+        self._hydrate()
+        return super().snapshot()

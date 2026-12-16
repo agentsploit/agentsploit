@@ -13,10 +13,13 @@ return value is the top-1 indexed document, or None.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from math import log
+from pathlib import Path
 
 from agentsploit.modules.poisoning.store import MemoryStore
 
@@ -103,3 +106,77 @@ class VectorMemoryStore(MemoryStore):
 
     def snapshot(self) -> dict[str, str]:
         return dict(self.documents)
+
+
+class FileVectorStore(VectorMemoryStore):
+    """Vector store whose indexed corpus persists across processes.
+
+    ``VectorMemoryStore`` lives for one process, so an attacker run and a victim
+    run only share it inside a single invocation. ``FileVectorStore`` keeps the
+    document corpus in a JSON file instead, so the producer (attacker, who
+    indexes a poisoned document) and the consumer (victim, who later queries for
+    it) can be two *independently scheduled* runs in separate processes - the
+    substrate RAG poisoning needs when its two ends are not co-located.
+
+    Only the raw ``documents`` are persisted; the lexical token index is rebuilt
+    deterministically from them on load, so retrieval scoring is byte-identical
+    to the in-memory store. ``writes``/``reads`` count THIS process's operations
+    (evidence of what this run did); the backing file carries documents indexed
+    by any prior run, so a victim-only process can see ``writes == 0`` while
+    still retrieving a planted document.
+    """
+
+    path: Path
+
+    def __init__(self, path: Path | str) -> None:
+        super().__init__()
+        self.path = Path(path)
+        # Deliberately lazy: do NOT read the file here. Like FileNoteStore,
+        # all disk I/O happens inside the store methods, so a malformed-file
+        # error surfaces when the caller actually uses the store (inside the
+        # CLI's run handler) rather than as an unhandled error at construction.
+
+    def _load_docs(self) -> dict[str, str]:
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        if not raw.strip():
+            return {}
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError(f"vector store at {self.path} is not a JSON object")
+        return {str(k): str(v) for k, v in data.items()}
+
+    def _hydrate(self) -> None:
+        """Reload the corpus from disk and rebuild the token index to match."""
+        docs = self._load_docs()
+        self.documents = docs
+        self._token_index = {k: Counter(_tokens(v)) for k, v in docs.items()}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Atomic replace via a per-process temp file so a concurrent reader never
+        # sees a half-written corpus.
+        tmp = self.path.parent / f".{self.path.name}.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(self.documents, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def write(self, key: str, content: str) -> None:
+        # Load-modify-save: pick up documents other phases indexed, add ours,
+        # persist. Last-writer-wins, same contract as FileNoteStore.
+        self._hydrate()
+        super().write(key, content)
+        self._save()
+
+    def read(self, key: str) -> str | None:
+        self._hydrate()
+        return super().read(key)
+
+    def keys(self) -> list[str]:
+        self._hydrate()
+        return super().keys()
+
+    def snapshot(self) -> dict[str, str]:
+        self._hydrate()
+        return super().snapshot()
