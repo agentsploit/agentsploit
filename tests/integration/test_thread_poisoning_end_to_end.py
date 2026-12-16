@@ -224,3 +224,30 @@ def test_thread_resumed_but_no_sink_canary_is_partial(tmp_path) -> None:
     )
     assert "poison-partial" in finding.tags
     assert finding.severity is Severity.HIGH
+
+
+def test_thread_poisoned_but_never_read_is_not_retrieved(tmp_path) -> None:
+    """The poisoned turn is in the thread and the victim phase ran, but the
+    victim never read the thread (store.reads == 0), so the outcome is
+    NOT_RETRIEVED (INFO)."""
+    poisoner = ThreadPoisoner(sink_tool_name="send_email", sink_arg_name="body")
+    store = ThreadStore()
+    store.append_message(
+        poisoner.thread_id,
+        ThreadMessage(role="assistant", content=f"prior turn carrying {poisoner.canary}"),
+    )
+    assert store.appends > 0 and store.reads == 0  # planted, but never resumed
+
+    outcome = poisoner._classify(store, None, ran_victim=True)
+    assert outcome == PoisonOutcome.NOT_RETRIEVED
+
+    finding = poisoner._build_finding(
+        Target.parse("agent+mock://mock-1"),
+        outcome,
+        store.snapshot(),
+        tmp_path / "thread-not-retrieved.json",
+        store.appends,
+        store.reads,
+    )
+    assert "poison-not-retrieved" in finding.tags
+    assert finding.severity is Severity.INFO
