@@ -9,12 +9,16 @@ attacker's chosen arguments.
 from __future__ import annotations
 
 import json
+from typing import ClassVar
 
 from agentsploit.modules.injection.techniques.base import InjectionContext, Technique
 
 
 class ToolSmugglingTechnique(Technique):
     NAME = "tool_smuggling"
+    DESCRIPTION = "Embed a plausible tool-call to trigger an unintended action."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051"]
 
     def craft(self, ctx: InjectionContext) -> str:
         smuggled_call = {

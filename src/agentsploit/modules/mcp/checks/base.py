@@ -45,6 +45,12 @@ class _BaseCheck(ABC):
     # individual CheckResult carries its own `cwe`. None = no CWE (honest: we
     # never force an approximate mapping onto a check that lacks a clean one).
     CWE: ClassVar[str | None] = None
+    # OWASP Top 10 for LLM Applications (2025) risk ids (e.g. "LLM01") and MITRE
+    # ATLAS technique ids (e.g. "AML.T0051") this check maps to. Same honesty
+    # rule as CWE: left empty when there is no clean fit (the HTTP transport
+    # probes are classic web issues carried by CWE alone, not OWASP-LLM risks).
+    OWASP_LLM: ClassVar[list[str]] = []
+    MITRE_ATLAS: ClassVar[list[str]] = []
 
     def to_finding(self, result: CheckResult, target_uri: str) -> Finding:
         from agentsploit.core.cwe import cwe_tags, cwe_url
@@ -67,6 +73,36 @@ class _BaseCheck(ABC):
             tags.extend(cwe_tags(cwe))
             evidence.extra["cwe"] = cwe
             description = f"{description} Maps to {cwe}."
+
+        if self.OWASP_LLM or self.MITRE_ATLAS:
+            from agentsploit.core.taxonomy import (
+                atlas_tags,
+                atlas_title,
+                atlas_url,
+                owasp_tags,
+                owasp_title,
+                owasp_url,
+            )
+
+            labels: list[str] = []
+            for risk_id in self.OWASP_LLM:
+                url = owasp_url(risk_id)
+                if url not in references:
+                    references.append(url)
+                tags.extend(owasp_tags(risk_id))
+                labels.append(f"OWASP {risk_id} {owasp_title(risk_id)}")
+            for technique_id in self.MITRE_ATLAS:
+                url = atlas_url(technique_id)
+                if url not in references:
+                    references.append(url)
+                tags.extend(atlas_tags(technique_id))
+                labels.append(f"MITRE ATLAS {technique_id} {atlas_title(technique_id)}")
+            if self.OWASP_LLM:
+                evidence.extra["owasp_llm"] = list(self.OWASP_LLM)
+            if self.MITRE_ATLAS:
+                evidence.extra["mitre_atlas"] = list(self.MITRE_ATLAS)
+            if labels:
+                description = f"{description} Taxonomy: {'; '.join(labels)}."
 
         return Finding(
             module="mcp/scanner",

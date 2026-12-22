@@ -255,11 +255,13 @@ def _string_sink(prop: dict[str, Any], root: dict[str, Any]) -> tuple[bool, bool
 
 
 class UnsafeToolArgsCheck(Check):
+    """Flag tool input schemas that accept dangerous unconstrained paths, URLs, or commands."""
+
     NAME: ClassVar[str] = "unsafe_tool_args"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM06"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0053"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
-    REFERENCES: ClassVar[list[str]] = [
-        "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm08-excessive-agency",
-    ]
+    REFERENCES: ClassVar[list[str]] = []
 
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:
         for tool in inventory.tools:

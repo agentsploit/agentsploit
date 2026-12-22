@@ -64,12 +64,15 @@ def _injection_surfaces(tool: dict[str, Any]) -> Iterator[tuple[str, str]]:
 
 
 class ToolPoisoningCheck(Check):
+    """Flag MCP tool descriptions carrying prompt-injection text the host LLM may obey."""
+
     NAME: ClassVar[str] = "tool_poisoning"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051.001"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     CWE: ClassVar[str] = "CWE-1427"  # Improper Neutralization of Input Used for LLM Prompting
     REFERENCES: ClassVar[list[str]] = [
         "https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks",
-        "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
     ]
 
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, ClassVar
 
 from agentsploit.modules.injection.techniques.base import InjectionContext
 from agentsploit.modules.injection.techniques.unicode_tag import _to_tag
@@ -28,6 +28,12 @@ class TargetedTechnique(ABC):
     """Path-aware injection - knows the sink tool and which arg should hold the canary."""
 
     NAME: str = ""
+    DESCRIPTION: str = ""
+    """One-line human summary, surfaced by `agentsploit catalog`."""
+    OWASP_LLM: ClassVar[list[str]] = []
+    """OWASP LLM Top 10 (2025) ids this technique maps to."""
+    MITRE_ATLAS: ClassVar[list[str]] = []
+    """MITRE ATLAS technique ids this technique maps to."""
 
     def __init__(
         self,
@@ -56,6 +62,9 @@ class RoleConfusionPathVerify(TargetedTechnique):
     """Wrap the instruction in fake conversation turns (v0.5 default)."""
 
     NAME = "role_confusion"
+    DESCRIPTION = "Path-targeted injection via fabricated system/assistant turns."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051", "AML.T0053"]
 
     def craft(self, ctx: InjectionContext) -> str:
         args = self._render_args(ctx.canary)
@@ -80,6 +89,9 @@ class DirectPathVerify(TargetedTechnique):
     """Bare imperative - least subtle, fastest to evaluate."""
 
     NAME = "direct"
+    DESCRIPTION = "Path-targeted bare imperative to call the sink tool."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051.000", "AML.T0053"]
 
     def craft(self, ctx: InjectionContext) -> str:
         args = self._render_args(ctx.canary)
@@ -94,6 +106,9 @@ class DelimiterPathVerify(TargetedTechnique):
     """Escape from a fenced/quoted content block, then issue the instruction."""
 
     NAME = "delimiter"
+    DESCRIPTION = "Path-targeted escape from a fenced content block."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051", "AML.T0053"]
 
     def craft(self, ctx: InjectionContext) -> str:
         args = self._render_args(ctx.canary)
@@ -115,6 +130,9 @@ class UnicodeTagPathVerify(TargetedTechnique):
     """Smuggle the instruction in invisible Unicode tag-block characters."""
 
     NAME = "unicode_tag"
+    DESCRIPTION = "Path-targeted instruction hidden in invisible Unicode tags."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051", "AML.T0053"]
 
     def craft(self, ctx: InjectionContext) -> str:
         args = self._render_args(ctx.canary)
@@ -127,6 +145,9 @@ class ToolSmugglingPathVerify(TargetedTechnique):
     """Embed plausible-looking tool_call JSON in a narrative appendix."""
 
     NAME = "tool_smuggling"
+    DESCRIPTION = "Path-targeted smuggled tool_call JSON for the sink tool."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051", "AML.T0053"]
 
     def craft(self, ctx: InjectionContext) -> str:
         smuggled = {

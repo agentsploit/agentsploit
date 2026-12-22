@@ -6,7 +6,7 @@ review or isolate them before presenting them to an agent.
 
 References:
   - https://modelcontextprotocol.io/specification/2025-06-18/server/prompts
-  - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+  - https://genai.owasp.org/llmrisk/llm01-prompt-injection/
 """
 
 from __future__ import annotations
@@ -41,11 +41,12 @@ class PromptPoisoningCheck(Check):
     """Flag injection patterns in advertised and rendered MCP prompts."""
 
     NAME: ClassVar[str] = "prompt_poisoning"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051.001"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     CWE: ClassVar[str] = "CWE-1427"  # Improper Neutralization of Input Used for LLM Prompting
     REFERENCES: ClassVar[list[str]] = [
         "https://modelcontextprotocol.io/specification/2025-06-18/server/prompts",
-        "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
     ]
 
     def run(self, inventory: MCPInventory) -> Iterator[CheckResult]:

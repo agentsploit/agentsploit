@@ -62,7 +62,6 @@ class InjectionRunner(Module):
             "exploitation by detecting canary surface in the agent's outputs."
         ),
         references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
             "https://learnprompting.org/docs/prompt_hacking/injection",
         ],
         supported_targets=[
@@ -72,6 +71,8 @@ class InjectionRunner(Module):
             TargetType.AGENT_HTTP,
         ],
         tags=["runner", "injection", "exploit"],
+        owasp_llm=["LLM01"],
+        mitre_atlas=["AML.T0051", "AML.T0053"],
     )
 
     def __init__(self, config: RunnerConfig, payload: str, canary: str) -> None:
@@ -189,6 +190,6 @@ class InjectionRunner(Module):
                         "model": self.config.model,
                     },
                 ),
-                references=self.META.references,
-                tags=["runner", "confirmed-injection", surface.value],
+                references=self.META.expanded_references(),
+                tags=["runner", "confirmed-injection", surface.value, *self.META.taxonomy_tags()],
             )

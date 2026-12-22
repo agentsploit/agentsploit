@@ -34,6 +34,7 @@ class AnnotationMismatchCheck(Check):
     """``readOnlyHint``/``destructiveHint`` that contradicts the tool surface."""
 
     NAME: ClassVar[str] = "annotation_mismatch"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM06"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     REFERENCES: ClassVar[list[str]] = [
         "https://modelcontextprotocol.io/docs/concepts/tools",

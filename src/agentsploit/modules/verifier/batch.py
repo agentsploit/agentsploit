@@ -47,9 +47,7 @@ class BatchPathVerifier(Module):
             "graph (deduplicated by endpoint pair), with concurrency control "
             "and an aggregate confirmation-rate summary."
         ),
-        references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
-        ],
+        references=[],
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
@@ -57,6 +55,8 @@ class BatchPathVerifier(Module):
             TargetType.AGENT_HTTP,
         ],
         tags=["verifier", "batch", "exploit"],
+        owasp_llm=["LLM01"],
+        mitre_atlas=["AML.T0051", "AML.T0053"],
     )
 
     def __init__(
@@ -208,8 +208,8 @@ class BatchPathVerifier(Module):
                     "top_confirmed_paths": top_confirmed,
                 }
             ),
-            references=self.META.references,
-            tags=["verifier", "batch", "summary"],
+            references=self.META.expanded_references(),
+            tags=["verifier", "batch", "summary", *self.META.taxonomy_tags()],
         )
 
 

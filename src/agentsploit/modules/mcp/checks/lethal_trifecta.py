@@ -38,6 +38,8 @@ class LethalTrifectaCheck(Check):
     """One server surface that combines private read + untrusted input + egress."""
 
     NAME: ClassVar[str] = "lethal_trifecta"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01", "LLM02"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051.001", "AML.T0086"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.MEDIUM
     REFERENCES: ClassVar[list[str]] = [
         "https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/",

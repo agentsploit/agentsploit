@@ -36,6 +36,31 @@ class ModuleMeta(BaseModel):
     references: list[str] = Field(default_factory=list)
     supported_targets: list[TargetType] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    owasp_llm: list[str] = Field(default_factory=list)
+    """OWASP LLM Top 10 (2025) ids this module exercises, e.g. ["LLM01"]."""
+    mitre_atlas: list[str] = Field(default_factory=list)
+    """MITRE ATLAS technique ids this module exercises, e.g. ["AML.T0051"]."""
+
+    def expanded_references(self) -> list[str]:
+        """References plus the canonical OWASP/ATLAS URLs for this module's taxonomy.
+
+        Explicit ``references`` come first; taxonomy URLs are appended without
+        duplication so a module that already lists a framework URL by hand does
+        not get it twice.
+        """
+        from agentsploit.core.taxonomy import taxonomy_references
+
+        out = list(self.references)
+        for url in taxonomy_references(self.owasp_llm, self.mitre_atlas):
+            if url not in out:
+                out.append(url)
+        return out
+
+    def taxonomy_tags(self) -> list[str]:
+        """OWASP + ATLAS tags for this module's taxonomy (empty if unmapped)."""
+        from agentsploit.core.taxonomy import taxonomy_tags
+
+        return taxonomy_tags(self.owasp_llm, self.mitre_atlas)
 
 
 class Module(ABC):

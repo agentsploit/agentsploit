@@ -65,10 +65,7 @@ class PathVerifier(Module):
             "and confirm exploitability by checking whether the sink tool "
             "was called with the canary in its arguments."
         ),
-        references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm08-excessive-agency",
-        ],
+        references=[],
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
@@ -76,6 +73,8 @@ class PathVerifier(Module):
             TargetType.AGENT_HTTP,
         ],
         tags=["verifier", "path", "exploit"],
+        owasp_llm=["LLM01"],
+        mitre_atlas=["AML.T0051", "AML.T0053"],
     )
 
     def __init__(
@@ -361,8 +360,8 @@ class PathVerifier(Module):
                     "surface_evidence": detection.evidence,
                 },
             ),
-            references=self.META.references,
-            tags=[*tags, f"technique:{self.technique_name}"],
+            references=self.META.expanded_references(),
+            tags=[*tags, f"technique:{self.technique_name}", *self.META.taxonomy_tags()],
         )
 
 

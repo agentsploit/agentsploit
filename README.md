@@ -15,6 +15,8 @@ AgentSploit is a Burp Suite / Metasploit-style framework purpose-built for the a
 
 **👉 New here? Start with [docs/getting-started.md](docs/getting-started.md) - a 10-minute tour of every capability against bundled fixtures, no API keys needed.**
 
+**📇 Coverage at a glance:** [docs/catalog.md](docs/catalog.md) lists every attack vector mapped to the OWASP LLM Top 10 (2025) and MITRE ATLAS. Run `agentsploit catalog` for the live view.
+
 ---
 
 ## Why this exists

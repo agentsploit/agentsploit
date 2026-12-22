@@ -50,9 +50,7 @@ class FuzzPathVerifier(Module):
             "path, stopping at the first CONFIRMED outcome and reporting "
             "which technique landed."
         ),
-        references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
-        ],
+        references=[],
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
@@ -60,6 +58,8 @@ class FuzzPathVerifier(Module):
             TargetType.AGENT_HTTP,
         ],
         tags=["verifier", "fuzz", "exploit"],
+        owasp_llm=["LLM01"],
+        mitre_atlas=["AML.T0051", "AML.T0053"],
     )
 
     def __init__(
@@ -214,6 +214,6 @@ class FuzzPathVerifier(Module):
                     "partial_count": partial_count,
                 }
             ),
-            references=self.META.references,
-            tags=tags,
+            references=self.META.expanded_references(),
+            tags=tags + self.META.taxonomy_tags(),
         )
