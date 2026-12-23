@@ -48,21 +48,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is off the PR path. GitHub's hosted macOS pool intermittently fails to
-        # assign a runner at all; such a job ends as "cancelled" with no runner and no
-        # steps, which nothing can neutralize - it would red every PR for a reason that
-        # has nothing to do with the code. So PRs run Linux + Windows (which do not
-        # starve), and macOS is still exercised on every push to main. Overall
-        # compatibility coverage is unchanged; only the PR-blocking surface shrinks.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        # Linux + Windows only. GitHub's hosted macOS pool intermittently fails to
+        # assign a runner at all (the job then ends "cancelled" with no runner and no
+        # steps, which nothing can neutralize), so macOS cannot gate PRs or main
+        # without flaking the whole run. macOS compatibility is covered by the
+        # dedicated nightly workflow in .github/workflows/ci-macos.yml instead.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13"]
     env:
       # Pin uv's interpreter selection so `uv sync` doesn't fall back to whatever
       # python is already on PATH (which on macOS runners is always 3.12).
       UV_PYTHON: ${{ matrix.python }}
       # Arm the conftest hang watchdog: dump all thread stacks and fail the step
-      # (logs retained) if the suite stalls past this many seconds. Primary signal
-      # for the intermittent macOS stdio-teardown deadlock.
+      # (logs retained) if the suite stalls past this many seconds.
       AGENTSPLOIT_TEST_WATCHDOG: "180"
     steps:
       - uses: actions/checkout@v4
@@ -72,35 +70,7 @@ jobs:
       - run: uv python install ${{ matrix.python }}
       - run: uv venv --python ${{ matrix.python }}
       - run: uv sync --all-extras
-      # macOS runners intermittently deadlock in interpreter/stdio teardown AFTER the
-      # suite has run. The conftest watchdog disarms when the pytest session ends so it
-      # misses this, and a job-level timeout would end as "cancelled" (which nothing can
-      # treat as non-blocking). So hard-kill pytest at a wall-clock cap, giving the step
-      # a definite exit code, and treat ONLY that kill as non-blocking, and ONLY on
-      # macOS. A real pytest failure still propagates and gates on every OS, macOS too.
-      - name: Run tests
-        shell: bash
-        env:
-          IS_MACOS: ${{ matrix.os == 'macos-latest' }}
-        run: |
-          set -uo pipefail
-          uv run pytest --cov=agentsploit --cov-report=xml --cov-report=term &
-          pid=$!
-          ( sleep 360; touch .pytest-stalled; kill -9 "$pid" 2>/dev/null ) &
-          watcher=$!
-          rc=0
-          wait "$pid" 2>/dev/null || rc=$?
-          kill "$watcher" 2>/dev/null || true
-          wait "$watcher" 2>/dev/null || true
-          if [ -f .pytest-stalled ]; then
-            if [ "$IS_MACOS" = "true" ]; then
-              echo "::warning::pytest hung past 6m on macOS (known intermittent stdio-teardown stall); the suite had already run. Treating as non-blocking."
-              exit 0
-            fi
-            echo "::error::pytest hung past 6m and was killed."
-            exit 1
-          fi
-          exit "$rc"
+      - run: uv run pytest --cov=agentsploit --cov-report=xml --cov-report=term
       - name: Dump hang-watchdog traceback on failure
         if: failure()
         shell: bash
