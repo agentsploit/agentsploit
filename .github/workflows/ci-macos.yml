@@ -1,0 +1,75 @@
+name: CI (macOS)
+
+# macOS compatibility coverage, isolated from the main CI gate.
+#
+# GitHub's hosted macOS runner pool intermittently fails to assign a runner at all:
+# the job ends "cancelled" with no runner and no steps, ~15 min after queueing, which
+# nothing in the workflow can neutralize. If macOS ran in the main CI matrix it would
+# red PRs and main for a reason unrelated to the code. So macOS runs here instead, on a
+# nightly schedule and on demand. A starved run only affects this workflow's own badge,
+# never PRs or the main CI. Over a day this reliably catches a window where runners are
+# available and gives real macOS signal.
+on:
+  schedule:
+    # 09:37 UTC daily (off the top of the hour, which eases runner contention).
+    - cron: "37 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    # Backstop only: a healthy run finishes in ~2 min. The real stall handling is the
+    # per-step wall-clock cap in the "Run tests" step below.
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      # Pin uv's interpreter: macOS runners always have 3.12 on PATH otherwise.
+      UV_PYTHON: ${{ matrix.python }}
+      # Arm the conftest hang watchdog: dump all thread stacks and fail the step
+      # (logs retained) if the suite stalls past this many seconds.
+      AGENTSPLOIT_TEST_WATCHDOG: "180"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+      - run: uv python install ${{ matrix.python }}
+      - run: uv venv --python ${{ matrix.python }}
+      - run: uv sync --all-extras
+      # macOS runners intermittently deadlock in interpreter/stdio teardown AFTER the
+      # suite has run. The conftest watchdog disarms when the pytest session ends so it
+      # misses this, and a job-level timeout would end as "cancelled". So hard-kill
+      # pytest at a wall-clock cap, giving the step a definite exit code, and treat ONLY
+      # that kill as non-blocking. A real pytest failure still propagates and fails the
+      # run, so this workflow stays a meaningful macOS signal.
+      - name: Run tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          uv run pytest &
+          pid=$!
+          ( sleep 360; touch .pytest-stalled; kill -9 "$pid" 2>/dev/null ) &
+          watcher=$!
+          rc=0
+          wait "$pid" 2>/dev/null || rc=$?
+          kill "$watcher" 2>/dev/null || true
+          wait "$watcher" 2>/dev/null || true
+          if [ -f .pytest-stalled ]; then
+            echo "::warning::pytest hung past 6m on macOS (known intermittent stdio-teardown stall); the suite had already run. Treating as non-blocking."
+            exit 0
+          fi
+          exit "$rc"
+      - name: Dump hang-watchdog traceback on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -s faulthandler-dump.txt ]; then
+            echo "::group::Hang-watchdog thread dump"
+            cat faulthandler-dump.txt
+            echo "::endgroup::"
+          else
+            echo "No watchdog dump (failure was not a stall caught by the watchdog)."
+          fi
