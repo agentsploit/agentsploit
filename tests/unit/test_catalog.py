@@ -139,7 +139,9 @@ def test_catalog_cli_md_matches_renderer() -> None:
 def test_docs_catalog_md_is_in_sync() -> None:
     """The shipped docs/catalog.md must equal the live render (no silent drift)."""
     repo_root = Path(__file__).resolve().parents[2]
-    shipped = (repo_root / "docs" / "catalog.md").read_text()
+    # Explicit utf-8: the page has non-ASCII (e.g. "source->sink" uses an arrow),
+    # and read_text() would otherwise use the platform default (cp1252 on Windows).
+    shipped = (repo_root / "docs" / "catalog.md").read_text(encoding="utf-8")
     assert shipped == render_markdown(build_catalog()), (
         "docs/catalog.md is stale; regenerate with `agentsploit catalog --format md`"
     )
