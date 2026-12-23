@@ -46,7 +46,7 @@ langchain = [
     # The LangChain agent adapter (provider: langchain). `init_chat_model`
     # lives in the `langchain` umbrella; install the backend integration for
     # whichever model you target, e.g. langchain-openai or langchain-anthropic.
-    "langchain>=0.3.0",
+    "langchain>=0.3.0,<1.0",
     "langchain-core>=0.3.0",
 ]
 dev = [
