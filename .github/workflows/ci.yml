@@ -48,7 +48,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS is off the PR path. GitHub's hosted macOS pool intermittently fails to
+        # assign a runner at all; such a job ends as "cancelled" with no runner and no
+        # steps, which nothing can neutralize - it would red every PR for a reason that
+        # has nothing to do with the code. So PRs run Linux + Windows (which do not
+        # starve), and macOS is still exercised on every push to main. Overall
+        # compatibility coverage is unchanged; only the PR-blocking surface shrinks.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         python: ["3.11", "3.12", "3.13"]
     env:
       # Pin uv's interpreter selection so `uv sync` doesn't fall back to whatever
