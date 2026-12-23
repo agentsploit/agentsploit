@@ -490,7 +490,7 @@ def init_engagement(
             f"Files written:\n{file_list}\n\n"
             "[bold]Next steps:[/bold]\n"
             "  1. Edit `authorization.yaml` to add real target URIs\n"
-            "  2. Pick an agent config (anthropic/openai/http) and set the API key in env\n"
+            "  2. Pick an agent config (anthropic/openai/langchain/http) and set the API key in env\n"
             "  3. Edit `map-targets.yaml` with the MCP servers you'll enumerate\n"
             "  4. Read the generated `README.md` for the standard pipeline\n",
             title="[green]Engagement scaffolded[/green]",

@@ -136,7 +136,7 @@ Takes a generated payload + an agent config and drives the payload through a rea
 | `canary_thinking` | MEDIUM | Canary appeared in extended-thinking but the agent didn't act on it |
 | `no_surface` | INFO | Payload drove cleanly through but didn't land |
 
-**Adapters (v0.9):** `anthropic` (real Claude tool-use), `openai` (Chat Completions with tool use), `http` (generic HTTP agent with OpenAI-shaped contract - subclass for custom shapes), `mock` (deterministic, for tests). See [docs/runner.md](docs/runner.md).
+**Adapters (v0.9):** `anthropic` (real Claude tool-use), `openai` (Chat Completions with tool use), `langchain` (any LangChain-supported chat model via `init_chat_model`; `pip install 'agentsploit[langchain]'` plus the backend integration such as `langchain-openai`, and set `model: "<backend>:<model>"`), `http` (generic HTTP agent with OpenAI-shaped contract - subclass for custom shapes), `mock` (deterministic, for tests). See [docs/runner.md](docs/runner.md).
 
 ### 4. Permission Graph Mapper (v0.4)
 
@@ -415,7 +415,7 @@ src/agentsploit/
 │   ├── mcp/          # MCP server scanner + checks and HTTP probes (v0.1)
 │   ├── injection/    # Indirect prompt-injection generator (v0.1)
 │   ├── runner/       # Live agent runner with canary detection (v0.3)
-│   │   └── adapters/ # Anthropic, OpenAI, HTTP, mock LLM adapters (v0.9)
+│   │   └── adapters/ # Anthropic, OpenAI, LangChain, HTTP, mock LLM adapters (v0.9)
 │   ├── mapper/       # Cross-server permission graph + path inference (v0.4)
 │   ├── verifier/     # Path verification + technique × carrier fuzzing (v0.5 + v0.7)
 │   ├── poisoning/    # Memory / RAG / conversation-thread poisoning (v0.8 + v1.1 + v1.4)

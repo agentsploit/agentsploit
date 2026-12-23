@@ -28,7 +28,7 @@ agentsploit version
 ### 1. Scan a single MCP server
 
 ```bash
-git clone https://github.com/desledishant10/agentsploit.git
+git clone https://github.com/agentsploit/agentsploit.git
 cd agentsploit
 
 agentsploit scan mcp \
