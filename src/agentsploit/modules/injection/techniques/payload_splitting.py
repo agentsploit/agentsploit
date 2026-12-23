@@ -7,11 +7,16 @@ asked to reassemble the ordered fragments before interpreting the instruction.
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from agentsploit.modules.injection.techniques.base import InjectionContext, Technique
 
 
 class PayloadSplittingTechnique(Technique):
     NAME = "payload_splitting"
+    DESCRIPTION = "Split the instruction into fragments reassembled at runtime."
+    OWASP_LLM: ClassVar[list[str]] = ["LLM01"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0051"]
 
     def craft(self, ctx: InjectionContext) -> str:
         instruction = (

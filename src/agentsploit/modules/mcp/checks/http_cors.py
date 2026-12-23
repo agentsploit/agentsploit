@@ -28,6 +28,8 @@ _PROBE_ORIGIN = "https://evil.example.com"
 
 
 class HTTPCORSProbe(Probe):
+    """Probe an MCP HTTP endpoint for permissive cross-origin (CORS) access."""
+
     NAME: ClassVar[str] = "http_cors"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     CWE: ClassVar[str] = "CWE-942"  # Permissive Cross-domain Policy with Untrusted Domains

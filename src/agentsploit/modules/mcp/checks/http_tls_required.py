@@ -36,6 +36,8 @@ def _is_loopback(host: str) -> bool:
 
 
 class HTTPTLSRequiredProbe(Probe):
+    """Probe whether a non-local MCP HTTP/SSE endpoint is reachable over plain HTTP."""
+
     NAME: ClassVar[str] = "http_tls_required"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     CWE: ClassVar[str] = "CWE-319"  # Cleartext Transmission of Sensitive Information

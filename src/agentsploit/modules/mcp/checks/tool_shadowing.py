@@ -74,7 +74,10 @@ def _normalize_name(name: str) -> str:
 
 
 class ToolShadowingCheck(Check):
+    """Flag MCP tools whose names impersonate trusted builtin or common-server tools."""
+
     NAME: ClassVar[str] = "tool_shadowing"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM03"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.MEDIUM
     REFERENCES: ClassVar[list[str]] = [
         "https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks",

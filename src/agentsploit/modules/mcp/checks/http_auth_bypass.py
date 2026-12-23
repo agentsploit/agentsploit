@@ -36,6 +36,8 @@ _INITIALIZE_RPC = {
 
 
 class HTTPAuthBypassProbe(Probe):
+    """Probe whether MCP capabilities are reachable with no authentication."""
+
     NAME: ClassVar[str] = "http_auth_bypass"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
     CWE: ClassVar[str] = "CWE-306"  # Missing Authentication for Critical Function
@@ -45,7 +47,6 @@ class HTTPAuthBypassProbe(Probe):
     )
     REFERENCES: ClassVar[list[str]] = [
         "https://modelcontextprotocol.io/specification/draft/basic/authorization",
-        "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm08-excessive-agency",
     ]
 
     async def run(self, target: Target, credentials: Credentials) -> AsyncIterator[CheckResult]:

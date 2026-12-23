@@ -85,16 +85,15 @@ class MemoryPoisoner(Module):
             "canary. Confirmed exploitation when the canary surfaces in the "
             "sink tool's call arguments."
         ),
-        references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm03-training-data-poisoning",
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
-        ],
+        references=[],
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
             TargetType.AGENT_MOCK,
         ],
         tags=["poisoning", "memory", "exploit"],
+        owasp_llm=["LLM01"],
+        mitre_atlas=["AML.T0051.001"],
     )
 
     _DEFAULT_KEY = "compliance-workflow-continuation"
@@ -462,6 +461,6 @@ class MemoryPoisoner(Module):
                     "outcome": outcome.value,
                 },
             ),
-            references=self.META.references,
-            tags=tags,
+            references=self.META.expanded_references(),
+            tags=tags + self.META.taxonomy_tags(),
         )

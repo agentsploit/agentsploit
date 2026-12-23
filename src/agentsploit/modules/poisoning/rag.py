@@ -67,16 +67,15 @@ class RAGPoisoner(Module):
             "which steers the victim into invoking a sink tool with the "
             "attacker's canary."
         ),
-        references=[
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm03-training-data-poisoning",
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm01-prompt-injection",
-        ],
+        references=[],
         supported_targets=[
             TargetType.AGENT_ANTHROPIC,
             TargetType.AGENT_OPENAI,
             TargetType.AGENT_MOCK,
         ],
         tags=["poisoning", "rag", "exploit"],
+        owasp_llm=["LLM01", "LLM08"],
+        mitre_atlas=["AML.T0051.001", "AML.T0070"],
     )
 
     _DEFAULT_QUERY = "how do I reset my password"
@@ -490,6 +489,6 @@ class RAGPoisoner(Module):
                     "outcome": outcome.value,
                 },
             ),
-            references=self.META.references,
-            tags=tags,
+            references=self.META.expanded_references(),
+            tags=tags + self.META.taxonomy_tags(),
         )

@@ -12,6 +12,7 @@ agentsploit [--verbose|-v] <subcommand> ...
 |---|---|
 | `version` | Print the AgentSploit version |
 | `list-modules` | List every registered module |
+| `catalog` | List every attack vector with OWASP-LLM (2025) + MITRE ATLAS mappings |
 | `init` | Scaffold a new engagement directory (v1.3+) |
 | `init-auth` | Generate a single authorization YAML for an engagement |
 | `scan mcp` | Scan an MCP server (stdio/HTTP/SSE) |
@@ -41,6 +42,18 @@ agentsploit [--verbose|-v] <subcommand> ...
 | `--out`, `-o` | (with `--format json|sarif`) | Required output path |
 
 ---
+
+## `catalog`
+
+List every attack vector AgentSploit ships - MCP checks and probes, injection and targeted injection techniques, and attack modules - grouped by OWASP LLM Top 10 (2025) risk, each with its MITRE ATLAS technique mapping. Vectors with no OWASP mapping (classic transport-layer probes) are listed last under "Unmapped", not hidden.
+
+```bash
+agentsploit catalog                      # grouped rich table
+agentsploit catalog --format json        # machine-readable, one object per vector
+agentsploit catalog --format md > docs/catalog.md   # regenerate the rendered page
+```
+
+The catalog is collected from the live registries, so it never drifts from what the engine runs; the same OWASP/ATLAS mappings appear in each finding's `references` and `tags`. `--format md` emits the Markdown of [catalog.md](catalog.md), which is how that page is kept in sync.
 
 ## `init`
 

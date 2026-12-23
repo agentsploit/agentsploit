@@ -305,6 +305,61 @@ def list_modules(
     console.print(table)
 
 
+@app.command("catalog")
+def catalog(
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|md")] = "rich",
+) -> None:
+    """Show the attack-vector catalog with OWASP-LLM (2025) and MITRE ATLAS mappings.
+
+    Enumerates every shipped vector - MCP checks and probes, injection and
+    targeted injection techniques, and attack modules - grouped by OWASP risk.
+    Vectors with no OWASP mapping (classic transport-layer probes) are listed
+    last under "Unmapped" rather than hidden. ``--format md`` emits the Markdown
+    of docs/catalog.md (regenerate that page by redirecting this output to it).
+    """
+    from agentsploit.core.catalog import build_catalog, group_by_owasp, render_markdown
+    from agentsploit.core.taxonomy import atlas_title, owasp_title
+
+    entries = build_catalog()
+
+    if out_format == "json":
+        typer.echo(json.dumps([e.to_dict() for e in entries], indent=2))
+        return
+
+    if out_format == "md":
+        typer.echo(render_markdown(entries), nl=False)
+        return
+
+    grouped = group_by_owasp(entries)
+    mapped = sum(1 for e in entries if e.owasp_llm)
+    console.print(
+        f"[bold]AgentSploit attack catalog[/bold] - {len(entries)} vectors, "
+        f"{mapped} mapped to an OWASP LLM Top 10 (2025) risk\n"
+    )
+
+    # Mapped risks first, in OWASP order; then the unmapped bucket.
+    ordered_keys = [k for k in sorted(grouped) if k] + ([""] if "" in grouped else [])
+    for key in ordered_keys:
+        if key:
+            header = f"{key} {owasp_title(key)}"
+        else:
+            header = "Unmapped (CWE-only / transport-layer)"
+        table = Table(title=header, title_justify="left", show_lines=False)
+        table.add_column("Family")
+        table.add_column("Vector")
+        table.add_column("What it does", overflow="fold")
+        table.add_column("MITRE ATLAS", overflow="fold")
+        for entry in sorted(grouped[key], key=lambda e: (e.family, e.key)):
+            atlas = (
+                "\n".join(f"{t} {atlas_title(t)}" for t in entry.mitre_atlas)
+                if entry.mitre_atlas
+                else "-"
+            )
+            table.add_row(entry.family, entry.key, entry.description or "-", atlas)
+        console.print(table)
+        console.print()
+
+
 @app.command("survey")
 def survey(
     path: Annotated[

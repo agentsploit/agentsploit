@@ -34,6 +34,8 @@ _VERSION_PATTERN = re.compile(r"[\w.-]+/\d+(?:\.\d+)+")
 
 
 class HTTPInfoDisclosureProbe(Probe):
+    """Flag MCP HTTP responses that leak server, framework, or version information."""
+
     NAME: ClassVar[str] = "http_info_disclosure"
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.LOW
     CWE: ClassVar[str] = "CWE-200"  # Exposure of Sensitive Information to an Unauthorized Actor

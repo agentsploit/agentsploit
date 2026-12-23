@@ -112,7 +112,6 @@ class PermissionMapper(Module):
         ),
         references=[
             "https://github.com/BloodHoundAD/BloodHound",
-            "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm08-excessive-agency",
         ],
         supported_targets=[
             TargetType.MCP_STDIO,
@@ -120,6 +119,8 @@ class PermissionMapper(Module):
             TargetType.MCP_SSE,
         ],
         tags=["mapper", "graph", "recon"],
+        owasp_llm=["LLM06"],
+        mitre_atlas=["AML.T0084"],
     )
 
     def __init__(
@@ -321,6 +322,6 @@ class PermissionMapper(Module):
                     },
                     artifact_path=str(graph_path),
                 ),
-                references=self.META.references,
-                tags=path_tags,
+                references=self.META.expanded_references(),
+                tags=path_tags + self.META.taxonomy_tags(),
             )

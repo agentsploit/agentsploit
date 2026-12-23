@@ -59,11 +59,13 @@ _LABEL_CWE: dict[str, str] = {
 
 
 class PromptDisclosureCheck(Check):
+    """Flag tool/resource/prompt content that leaks system prompts, secrets, or paths."""
+
     NAME: ClassVar[str] = "prompt_disclosure"
+    OWASP_LLM: ClassVar[list[str]] = ["LLM07"]
+    MITRE_ATLAS: ClassVar[list[str]] = ["AML.T0069"]
     DEFAULT_SEVERITY: ClassVar[Severity] = Severity.HIGH
-    REFERENCES: ClassVar[list[str]] = [
-        "https://owasp.org/www-project-top-10-for-large-language-model-applications/llm07-system-prompt-leakage",
-    ]
+    REFERENCES: ClassVar[list[str]] = []
 
     def _scan_text(self, text: str, source: str) -> Iterator[CheckResult]:
         for pattern, label, severity in _DISCLOSURE_PATTERNS:
