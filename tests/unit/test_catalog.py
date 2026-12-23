@@ -9,6 +9,7 @@ renders and emits valid JSON.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from typer.testing import CliRunner
 
@@ -21,6 +22,7 @@ from agentsploit.core.catalog import (
     FAMILY_TARGETED,
     build_catalog,
     group_by_owasp,
+    render_markdown,
 )
 from agentsploit.core.registry import registry
 from agentsploit.core.taxonomy import atlas_title, owasp_title
@@ -123,3 +125,21 @@ def test_catalog_cli_rich_renders() -> None:
     assert result.exit_code == 0, result.output
     assert "OWASP LLM Top 10" in result.output
     assert "Prompt Injection" in result.output
+
+
+def test_catalog_cli_md_matches_renderer() -> None:
+    result = runner.invoke(app, ["catalog", "--format", "md"])
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("# Attack catalog")
+    assert "## LLM01 Prompt Injection" in result.output
+    # The CLI must emit exactly what render_markdown produces.
+    assert result.output == render_markdown(build_catalog())
+
+
+def test_docs_catalog_md_is_in_sync() -> None:
+    """The shipped docs/catalog.md must equal the live render (no silent drift)."""
+    repo_root = Path(__file__).resolve().parents[2]
+    shipped = (repo_root / "docs" / "catalog.md").read_text()
+    assert shipped == render_markdown(build_catalog()), (
+        "docs/catalog.md is stale; regenerate with `agentsploit catalog --format md`"
+    )

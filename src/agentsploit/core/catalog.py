@@ -122,6 +122,76 @@ def build_catalog() -> list[CatalogEntry]:
     return entries
 
 
+def render_markdown(entries: list[CatalogEntry]) -> str:
+    """Render the catalog as the Markdown of ``docs/catalog.md``.
+
+    Kept here (not in the CLI) so the shipped doc is reproducible from the same
+    data the engine runs: ``agentsploit catalog --format md`` emits exactly this.
+    """
+    from agentsploit.core.taxonomy import atlas_title, atlas_url, owasp_title, owasp_url
+
+    grouped = group_by_owasp(entries)
+    total = len(entries)
+    mapped = sum(1 for e in entries if e.owasp_llm)
+
+    def atlas_cell(ids: tuple[str, ...]) -> str:
+        if not ids:
+            return "-"
+        return "<br>".join(f"[{t}]({atlas_url(t)}) {atlas_title(t)}" for t in ids)
+
+    def table(items: list[CatalogEntry]) -> list[str]:
+        rows = [
+            "| Family | Vector | What it does | MITRE ATLAS |",
+            "| --- | --- | --- | --- |",
+        ]
+        for e in sorted(items, key=lambda e: (e.family, e.key)):
+            desc = e.description or "-"
+            rows.append(f"| `{e.family}` | `{e.key}` | {desc} | {atlas_cell(e.mitre_atlas)} |")
+        return rows
+
+    out: list[str] = [
+        "# Attack catalog",
+        "",
+        "Every attack vector AgentSploit ships, mapped to the "
+        "[OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/llm-top-10/) "
+        "and [MITRE ATLAS](https://atlas.mitre.org/). This page is generated from the "
+        "live registries; regenerate it with `agentsploit catalog --format md` "
+        "(`--format json` for machine output).",
+        "",
+        f"**{total} vectors**, {mapped} mapped to an OWASP LLM risk. Vectors with no "
+        "OWASP mapping are classic transport-layer probes (CWE-only); they are listed "
+        "last under **Unmapped**, not hidden.",
+        "",
+        "Families: `mcp-check` / `mcp-probe` (static and live MCP server checks), "
+        "`injection-technique` (raw payload producers), `targeted-technique` "
+        "(path-targeted injection envelopes), `module` (end-to-end attack modules).",
+        "",
+    ]
+
+    for oid in sorted(k for k in grouped if k):
+        out += [
+            f"## {oid} {owasp_title(oid)}",
+            "",
+            f"<{owasp_url(oid)}>",
+            "",
+            *table(grouped[oid]),
+            "",
+        ]
+
+    if "" in grouped:
+        out += [
+            "## Unmapped (CWE-only / transport-layer)",
+            "",
+            "Classic web/transport issues on MCP HTTP endpoints. These carry CWE "
+            "references in their findings but no OWASP-LLM mapping, by design.",
+            "",
+            *table(grouped[""]),
+            "",
+        ]
+
+    return "\n".join(out) + "\n"
+
+
 def group_by_owasp(entries: list[CatalogEntry]) -> dict[str, list[CatalogEntry]]:
     """Group entries by OWASP id. An entry with N ids appears under each.
 

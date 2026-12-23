@@ -1,6 +1,6 @@
 # Attack catalog
 
-Every attack vector AgentSploit ships, mapped to the [OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/llm-top-10/) and [MITRE ATLAS](https://atlas.mitre.org/). This page is generated from the live registries; regenerate it with `agentsploit catalog` (`--format json` for machine output).
+Every attack vector AgentSploit ships, mapped to the [OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/llm-top-10/) and [MITRE ATLAS](https://atlas.mitre.org/). This page is generated from the live registries; regenerate it with `agentsploit catalog --format md` (`--format json` for machine output).
 
 **35 vectors**, 29 mapped to an OWASP LLM risk. Vectors with no OWASP mapping are classic transport-layer probes (CWE-only); they are listed last under **Unmapped**, not hidden.
 

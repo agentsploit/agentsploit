@@ -307,22 +307,27 @@ def list_modules(
 
 @app.command("catalog")
 def catalog(
-    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json")] = "rich",
+    out_format: Annotated[str, typer.Option("--format", "-f", help="rich|json|md")] = "rich",
 ) -> None:
     """Show the attack-vector catalog with OWASP-LLM (2025) and MITRE ATLAS mappings.
 
     Enumerates every shipped vector - MCP checks and probes, injection and
     targeted injection techniques, and attack modules - grouped by OWASP risk.
     Vectors with no OWASP mapping (classic transport-layer probes) are listed
-    last under "Unmapped" rather than hidden.
+    last under "Unmapped" rather than hidden. ``--format md`` emits the Markdown
+    of docs/catalog.md (regenerate that page by redirecting this output to it).
     """
-    from agentsploit.core.catalog import build_catalog, group_by_owasp
+    from agentsploit.core.catalog import build_catalog, group_by_owasp, render_markdown
     from agentsploit.core.taxonomy import atlas_title, owasp_title
 
     entries = build_catalog()
 
     if out_format == "json":
         typer.echo(json.dumps([e.to_dict() for e in entries], indent=2))
+        return
+
+    if out_format == "md":
+        typer.echo(render_markdown(entries), nl=False)
         return
 
     grouped = group_by_owasp(entries)
