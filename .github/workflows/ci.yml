@@ -41,16 +41,10 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    # macOS runners intermittently hang AFTER the suite passes, during interpreter/
-    # stdio teardown - a deadlock the conftest watchdog cannot catch because it
-    # disarms once the pytest session ends. The suite itself is fast and green on
-    # every platform (a healthy run is ~2 min); only the macOS teardown stalls, and
-    # only sometimes. So keep the macOS legs informational so a hung runner does not
-    # fail the whole workflow, and cap them tighter than the rest: anything past
-    # ~6 min on macOS is a stall, not slowness (watchdog fires at 180s). Non-macOS
-    # keeps the 12-min backstop in case the watchdog ever fails to fire there too.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 6 || 12 }}
+    # Backstop only: a healthy run finishes in ~2 min. The real stall handling is the
+    # per-step wall-clock cap in the "Run tests" step below; this just stops a wedged
+    # job from burning to the 360-min default if that cap and the watchdog both miss.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -72,7 +66,35 @@ jobs:
       - run: uv python install ${{ matrix.python }}
       - run: uv venv --python ${{ matrix.python }}
       - run: uv sync --all-extras
-      - run: uv run pytest --cov=agentsploit --cov-report=xml --cov-report=term
+      # macOS runners intermittently deadlock in interpreter/stdio teardown AFTER the
+      # suite has run. The conftest watchdog disarms when the pytest session ends so it
+      # misses this, and a job-level timeout would end as "cancelled" (which nothing can
+      # treat as non-blocking). So hard-kill pytest at a wall-clock cap, giving the step
+      # a definite exit code, and treat ONLY that kill as non-blocking, and ONLY on
+      # macOS. A real pytest failure still propagates and gates on every OS, macOS too.
+      - name: Run tests
+        shell: bash
+        env:
+          IS_MACOS: ${{ matrix.os == 'macos-latest' }}
+        run: |
+          set -uo pipefail
+          uv run pytest --cov=agentsploit --cov-report=xml --cov-report=term &
+          pid=$!
+          ( sleep 360; touch .pytest-stalled; kill -9 "$pid" 2>/dev/null ) &
+          watcher=$!
+          rc=0
+          wait "$pid" 2>/dev/null || rc=$?
+          kill "$watcher" 2>/dev/null || true
+          wait "$watcher" 2>/dev/null || true
+          if [ -f .pytest-stalled ]; then
+            if [ "$IS_MACOS" = "true" ]; then
+              echo "::warning::pytest hung past 6m on macOS (known intermittent stdio-teardown stall); the suite had already run. Treating as non-blocking."
+              exit 0
+            fi
+            echo "::error::pytest hung past 6m and was killed."
+            exit 1
+          fi
+          exit "$rc"
       - name: Dump hang-watchdog traceback on failure
         if: failure()
         shell: bash
